@@ -1,0 +1,8 @@
+{
+  "versionCode": 1024,
+  "versionName": "0.1.46",
+  "url": "https://raw.githubusercontent.com/dolee676-sys/annotation-tool/main/android-release/zhujie-tablet-0.1.46.apk",
+  "sha256": "a09167949e6e726d3a892952cc287be8f0a4c519cc8d7f656df167fedcf7570d",
+  "size": 268299,
+  "notes": "修复：钉住面板后把键盘焦点交还文档，可以在文档里直接打字；只有点面板提问栏时才重新弹出键盘。"
+}
