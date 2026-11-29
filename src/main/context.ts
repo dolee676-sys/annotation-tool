@@ -9,6 +9,60 @@ export interface SelectionContext {
   selected?: string
   error?: string
   method?: 'selection' | 'document-search'
+  windowTitle?: string
+}
+
+export async function getForegroundWindowTitle(point?: { x: number; y: number }): Promise<string> {
+  if (process.platform !== 'win32') return ''
+  const pointX = point && Number.isFinite(point.x) ? Math.round(point.x) : -1
+  const pointY = point && Number.isFinite(point.y) ? Math.round(point.y) : -1
+  // 用 Win32 GetWindowText 而非 UIA：IDEA 等应用不暴露 UIA 文本但窗口标题仍在；
+  // 优先取划词位置命中的窗口，避免面板/设置窗抢前台后拿错标题。
+  const script = `
+$ErrorActionPreference='Stop'
+[Console]::OutputEncoding=[System.Text.Encoding]::UTF8
+$sig = @"
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public class ZhujieTitle {
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT point);
+  [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr hwnd, StringBuilder buf, int max);
+}
+"@
+try { Add-Type -TypeDefinition $sig -ErrorAction SilentlyContinue } catch { }
+function TitleOf($hwnd) {
+  if ($hwnd -eq [IntPtr]::Zero) { return '' }
+  $sb = New-Object System.Text.StringBuilder 512
+  [void][ZhujieTitle]::GetWindowTextW($hwnd, $sb, 512)
+  return $sb.ToString()
+}
+$title = ''
+if (${pointX} -ge 0 -and ${pointY} -ge 0) {
+  try {
+    $pt = New-Object 'ZhujieTitle+POINT'
+    $pt.X = ${pointX}
+    $pt.Y = ${pointY}
+    $h = [ZhujieTitle]::WindowFromPoint($pt)
+    if ($h -ne [IntPtr]::Zero) { $title = TitleOf ([ZhujieTitle]::GetAncestor($h, 2)) }
+  } catch { }
+}
+if (-not $title) { $title = TitleOf ([ZhujieTitle]::GetForegroundWindow()) }
+$title
+`
+  try {
+    const { stdout } = await run(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-STA', '-Command', script],
+      { timeout: 4000, windowsHide: true }
+    )
+    return stdout.trim()
+  } catch {
+    return ''
+  }
 }
 
 export async function getSelectionContext(
@@ -51,10 +105,12 @@ function Add-Candidate($list, $element) {
   [void]$list.Add($element)
 }
 
+$windowTitle = ''
 try {
   $hwnd = [ZhujieForeground]::GetForegroundWindow()
   $root = $null
   try { $root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd) } catch { }
+  if ($null -ne $root) { $windowTitle = $root.Current.Name }
   $focused = [System.Windows.Automation.AutomationElement]::FocusedElement
   $pointX = ${pointX}
   $pointY = ${pointY}
@@ -201,9 +257,9 @@ try {
   }
 
   if ([string]::IsNullOrWhiteSpace($text)) { throw 'no-text-pattern-with-selection' }
-  @{ ok = $true; text = $text; selected = $selected; method = $method } | ConvertTo-Json -Compress
+  @{ ok = $true; text = $text; selected = $selected; method = $method; windowTitle = $windowTitle } | ConvertTo-Json -Compress
 } catch {
-  @{ ok = $false; error = $_.Exception.Message } | ConvertTo-Json -Compress
+  @{ ok = $false; error = $_.Exception.Message; windowTitle = $windowTitle } | ConvertTo-Json -Compress
 }
 `
   try {

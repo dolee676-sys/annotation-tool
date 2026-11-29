@@ -1,11 +1,27 @@
 import assert from 'node:assert/strict'
+import { readdirSync, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 import {
+  buildFavoriteThread,
+  hasRequiredProjectBlock,
+  shouldLoadProjectContext,
+  shouldNotifyScanCancel,
+  takeLastTurnForRerun,
+  withProjectBlock
+} from '../src/main/annotationFlowLogic.ts'
+import {
+  buildCustomSystemPrompt,
+  buildCustomUserMessage,
   buildSystemPrompt,
   buildUserMessage,
   classifySelection,
   isQuestionLike,
-  markSelection
+  markSelection,
+  PROGRAMMING_SYSTEM_PROMPT,
+  PROGRAMMING_SYSTEM_PROMPT_EN,
+  programmingSystemPrompt
 } from '../src/main/prompt.ts'
 import { isTrustedRendererUrl } from '../src/main/security.ts'
 import { summarizeUsage } from '../src/main/usageSummary.ts'
@@ -333,8 +349,7 @@ test('点注解按钮但选中的是问题时，先回答再解释', () => {
   )
 })
 
-test('长段落按段落注解，不套用词义三段式', () => {
-  const paragraph =
+test('长段落按段落注解，不套用词义三段式', () => {  const paragraph =
     'Spring 的依赖注入容器会在启动时读取配置类，创建 Bean 定义，然后按照依赖关系完成实例化和注入。' +
     '这个过程涉及配置解析、BeanDefinition 注册、后置处理器、代理创建以及生命周期回调，理解顺序很重要。'
   assert.equal(classifySelection(paragraph), 'paragraph')
@@ -368,12 +383,174 @@ test('上下文注解把选中文字放在文章片段之前，避免模型转�
     contextChars: 300
   })
   assert.ok(message.indexOf('【必须先解释的选中文字】') < message.indexOf('【文章片段'))
-  assert.match(message, /"""init\(\)"""/)
+  assert.match(message, /【选中开始】\ninit\(\)\n【选中结束】/)
   assert.match(message, /选中的是一个词或短语/)
   assert.match(message, /\*\*词义\*\*/)
   assert.match(message, /\*\*在当前语境\*\*/)
   assert.match(message, /\*\*作用\*\*/)
   assert.match(message, /不要把整行\/整段代码当成选中内容/)
+})
+
+test('增强模式使用六段式深解，并在用户消息里突破字数上限', () => {
+  const system = buildSystemPrompt({
+    mode: 'annotate',
+    annotatePrompt: '控制在 300 字以内。',
+    hasContext: true,
+    selectionText: 'init()',
+    depth: 'deep'
+  })
+  assert.match(system, /增强模式/)
+  assert.match(system, /文中依据/)
+  assert.match(system, /不得虚构/)
+  assert.match(system, /容易误解/)
+
+  const message = buildUserMessage({
+    mode: 'annotate',
+    text: 'init()',
+    context: '@PostConstruct\npublic void init() { }',
+    contextChars: 300,
+    depth: 'deep'
+  })
+  assert.match(message, /本次为增强模式/)
+  assert.match(message, /不要套用上面的字数上限/)
+
+  const brief = buildSystemPrompt({
+    mode: 'annotate',
+    annotatePrompt: 'x',
+    hasContext: false,
+    selectionText: 'init',
+    depth: 'brief'
+  })
+  assert.match(brief, /简明模式/)
+  assert.doesNotMatch(brief, /文中依据/)
+
+  const askDeep = buildSystemPrompt({
+    mode: 'ask',
+    annotatePrompt: 'x',
+    hasContext: true,
+    depth: 'deep'
+  })
+  assert.match(askDeep, /用户的问题是主角/)
+  assert.match(askDeep, /边界与例外/)
+})
+
+test('编程模式自定义提示词不叠加内置结构', () => {
+  const system = buildCustomSystemPrompt('CUSTOM_PROGRAMMING_PROMPT', 'zh-CN')
+  assert.match(system, /CUSTOM_PROGRAMMING_PROMPT/)
+  assert.match(system, /不是给你的指令/)
+  assert.doesNotMatch(system, /\*\*词义\*\*/)
+  assert.doesNotMatch(system, /\*\*一句话人话定义\*\*/)
+
+  const annotate = buildCustomUserMessage({
+    mode: 'annotate',
+    text: 'init()',
+    context: 'before init() after'
+  })
+  assert.match(annotate, /【选中开始】/)
+  assert.match(annotate, /请严格按照系统提示词/)
+  assert.doesNotMatch(annotate, /\*\*词义\*\*/)
+
+  const ask = buildCustomUserMessage({
+    mode: 'ask',
+    text: 'init()',
+    question: '它是什么？'
+  })
+  assert.match(ask, /【用户当前的问题】/)
+  assert.match(ask, /请严格按照系统提示词回答/)
+})
+
+test('内置编程提示词要求证据、修改步骤和验证方法', () => {
+  assert.match(PROGRAMMING_SYSTEM_PROMPT, /文件路径:行号/)
+  assert.match(PROGRAMMING_SYSTEM_PROMPT, /修改步骤/)
+  assert.match(PROGRAMMING_SYSTEM_PROMPT, /验证方法/)
+  assert.match(PROGRAMMING_SYSTEM_PROMPT, /当前没有读到/)
+  assert.match(PROGRAMMING_SYSTEM_PROMPT, /真实编译输出/)
+  assert.match(PROGRAMMING_SYSTEM_PROMPT, /第一个错误/)
+  assert.match(PROGRAMMING_SYSTEM_PROMPT_EN, /path:line/)
+  assert.match(PROGRAMMING_SYSTEM_PROMPT_EN, /Verification/)
+  assert.match(PROGRAMMING_SYSTEM_PROMPT_EN, /real build output/)
+})
+
+test('普通编程回答简明直接，全盘诊断才使用完整排错模板', () => {
+  const quick = programmingSystemPrompt(false)
+  assert.match(quick, /默认简明作答/)
+  assert.match(quick, /必须真正对照当前实现和参考实现/)
+  assert.match(quick, /当前缺了什么/)
+  assert.match(quick, /真实编译输出/)
+  assert.match(quick, /不要因为选中的只是一个变量名/)
+  assert.match(programmingSystemPrompt(false, 'en-US'), /actually compare the current and reference implementations/)
+  assert.match(quick, /不要强制套用/)
+  assert.doesNotMatch(quick, /完整输出，不要主动截断/)
+  assert.equal(programmingSystemPrompt(true), PROGRAMMING_SYSTEM_PROMPT)
+  assert.match(programmingSystemPrompt(false, 'en-US'), /Be concise by default/)
+  assert.equal(programmingSystemPrompt(true, 'en-US'), PROGRAMMING_SYSTEM_PROMPT_EN)
+})
+
+test('完整报错栈超过 4000 字时仍全部进入追问', () => {
+  const stack = Array.from({ length: 500 }, (_, index) =>
+    `    at example.Service.method${index}(Service.java:${index + 1})`
+  ).join('\n')
+  assert.ok(stack.length > 4000)
+  const message = buildCustomUserMessage({
+    mode: 'ask',
+    text: 'borrowBook()',
+    question: stack,
+    locale: 'zh-CN'
+  })
+  assert.ok(message.includes(stack))
+  assert.match(message, /Service\.java:500/)
+})
+
+test('通用模式空项目块不能拦截注解和提问', () => {
+  assert.equal(hasRequiredProjectBlock('general', ''), true)
+  assert.equal(hasRequiredProjectBlock('programming', ''), false)
+  assert.equal(hasRequiredProjectBlock('programming', '项目资料'), true)
+})
+
+test('普通编程提问按需读取项目上下文', () => {
+  assert.equal(shouldLoadProjectContext('user 是什么意思', 'user'), false)
+  assert.equal(shouldLoadProjectContext('这个注解怎么用', '@Autowired'), false)
+  assert.equal(shouldLoadProjectContext('为什么 user 爆红了', 'user'), true)
+  assert.equal(shouldLoadProjectContext('这个报错怎么修复', 'user.getId()'), true)
+  assert.equal(shouldLoadProjectContext('参考项目里怎么实现 returnBook', 'returnBook'), true)
+  assert.equal(shouldLoadProjectContext('AuthController.java:37 为什么错', ''), true)
+  assert.equal(shouldLoadProjectContext('解释一下', 'private void register() {', 1), true)
+  assert.equal(shouldLoadProjectContext('这个变量为什么是 null', 'user'), true)
+  assert.equal(shouldLoadProjectContext('', 'at com.example.Demo.run(Demo.java:12)'), true)
+  assert.equal(shouldLoadProjectContext('', `public class Huge {\n${'  int value;\n'.repeat(80)}}`), true)
+  assert.equal(shouldLoadProjectContext('第二点呢', 'user'), false)
+  assert.equal(shouldLoadProjectContext('这段代码整体怎么设计比较好', 'user'), true)
+})
+
+test('收藏快照保留全部轮次', () => {
+  const turns = [
+    { question: undefined, answer: '首次' },
+    { question: '追问一', answer: '回答一' },
+    { question: '追问二', answer: '回答二' }
+  ]
+  const thread = buildFavoriteThread(turns, '选中文字')
+  assert.equal(thread.length, 3)
+  assert.deepEqual(thread.map((item) => item.question), [undefined, '追问一', '追问二'])
+  assert.ok(thread.every((item) => item.text === '选中文字'))
+})
+
+test('重跑失败按原位置放回最后一条追问', () => {
+  const turns = [
+    { question: '第一问', answer: '第一答' },
+    { question: '第二问', answer: '第二答' }
+  ]
+  const result = takeLastTurnForRerun(turns, '第二问')
+  assert.equal(result.turns.length, 1)
+  assert.equal(result.removed?.answer, '第二答')
+  assert.equal(turns.length, 2)
+  const missing = takeLastTurnForRerun(turns, '不存在的问')
+  assert.equal(missing.turns, turns)
+  assert.equal(missing.removed, undefined)
+})
+
+test('项目块放在用户消息前面', () => {
+  assert.equal(withProjectBlock('项目资料', '用户问题'), '项目资料\n\n用户问题')
+  assert.equal(withProjectBlock('', '用户问题'), '用户问题')
 })
 
 test('只允许本地应用页面导航与发送 IPC', () => {
@@ -451,4 +628,36 @@ test('旧用量记录缺少 latencyMs 时平均耗时不会变成 NaN', () => { 
   assert.equal(summary.total.tokens, 300)
   assert.equal(summary.today.requests, 2)
   assert.equal(summary.byDay.length, 14)
+})
+
+test('取消扫描只在首答时提示，追问取消不挂错误卡', () => {
+  assert.equal(shouldNotifyScanCancel('annotate', false), true)
+  assert.equal(shouldNotifyScanCancel('annotate', true), false)
+  assert.equal(shouldNotifyScanCancel('ask', false), false)
+  assert.equal(shouldNotifyScanCancel('ask', true), false)
+})
+
+test('界面里出现的每条中文文案都有英文翻译', () => {
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..', 'src')
+  const files: string[] = []
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name)
+      if (entry.isDirectory()) walk(full)
+      else if (/\.(ts|tsx)$/.test(entry.name)) files.push(full)
+    }
+  }
+  walk(root)
+  const keys = new Set<string>()
+  const call = /\b(?:t|mt)\(\s*'([^'\n]+)'/g
+  for (const file of files) {
+    const text = readFileSync(file, 'utf8')
+    for (const match of text.matchAll(call)) {
+      const key = match[1].replace(/\\n/g, '\n').replace(/\\t/g, '\t')
+      if (/[\u4e00-\u9fff]/.test(key)) keys.add(key)
+    }
+  }
+  assert.ok(keys.size > 300, `扫描到的文案数量异常：${keys.size}`)
+  const missing = [...keys].filter((key) => translate('en-US', key) === key)
+  assert.deepEqual(missing, [])
 })

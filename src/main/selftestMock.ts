@@ -55,18 +55,16 @@ export function startMockServer(): Promise<MockServer> {
       }
 
       if (req.method === 'POST' && url.startsWith('/v1/chat/completions')) {
-        let body = ''
-        req.on('data', (chunk) => {
-          body += chunk
-        })
+        req.resume()
         req.on('end', () => {
-          void body
+          const answer = ANSWER
+          const finishReason = 'stop'
           res.writeHead(200, {
             'Content-Type': 'text/event-stream',
             'Cache-Control': 'no-cache',
             Connection: 'keep-alive'
           })
-          const pieces = ANSWER.match(/[\s\S]{1,18}/g) ?? [ANSWER]
+          const pieces = answer.match(/[\s\S]{1,18}/g) ?? [answer]
           let index = 0
           const timer = setInterval(() => {
             if (index < pieces.length) {
@@ -78,6 +76,11 @@ export function startMockServer(): Promise<MockServer> {
               return
             }
             clearInterval(timer)
+            res.write(
+              `data: ${JSON.stringify({
+                choices: [{ delta: {}, finish_reason: finishReason }]
+              })}\n\n`
+            )
             res.write(
               `data: ${JSON.stringify({
                 choices: [],

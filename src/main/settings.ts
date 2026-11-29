@@ -1,17 +1,20 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  DEFAULT_PROMPT,
-  type DetectedApp,
   type ProviderKind,
+  type DetectedApp,
   type ProviderPatch,
   type ProviderView,
   type SettingsPatch,
   type SettingsView
 } from '../shared/types.ts'
+import {
+  applySettingsPatch,
+  createDefaultSettingsView,
+  normalizeSettings
+} from '../shared/settingsSchema.ts'
 import { PROVIDER_PRESETS } from '../shared/presets.ts'
 import { isChatModel, sortModelsForProvider } from '../shared/modelCatalog.ts'
-import type { AnswerLanguageSetting, LanguageSetting } from '../shared/i18n.ts'
 
 export interface StoredProvider {
   id: string
@@ -26,24 +29,7 @@ export interface StoredProvider {
   priceOut: number
 }
 
-export interface StoredSettings {
-  language: LanguageSetting
-  answerLanguage: AnswerLanguageSetting
-  enabled: boolean
-  localOnly: boolean
-  filterMode: 'all' | 'whitelist'
-  whitelist: string[]
-  detectedApps: DetectedApp[]
-  prompt: string
-  defaultProviderId: string
-  defaultModel: string
-  maxChars: number
-  launchAtLogin: boolean
-  useContext: boolean
-  contextChars: number
-  historyEnabled: boolean
-  autoDownloadUpdates: boolean
-  checkUpdatesOnStartup: boolean
+export interface StoredSettings extends SettingsView {
   promptStandardVersion: number
   providers: StoredProvider[]
 }
@@ -84,23 +70,7 @@ function defaultProviders(): StoredProvider[] {
 
 function defaults(): StoredSettings {
   return {
-    language: 'system',
-    answerLanguage: 'auto',
-    enabled: true,
-    localOnly: true,
-    filterMode: 'all',
-    whitelist: [],
-    detectedApps: [],
-    prompt: DEFAULT_PROMPT,
-    defaultProviderId: 'ollama',
-    defaultModel: '',
-    maxChars: 2000,
-    launchAtLogin: false,
-    useContext: true,
-    contextChars: 300,
-    historyEnabled: true,
-    autoDownloadUpdates: false,
-    checkUpdatesOnStartup: true,
+    ...createDefaultSettingsView(),
     promptStandardVersion: 2,
     providers: defaultProviders()
   }
@@ -138,9 +108,16 @@ export class SettingsStore {
     }
     try {
       const raw = JSON.parse(readFileSync(file, 'utf8')) as Partial<StoredSettings>
-      const merged: StoredSettings = { ...defaults(), ...raw }
-      if (!raw.language) merged.language = 'zh-CN'
-      if (!raw.answerLanguage) merged.answerLanguage = 'auto'
+      const merged: StoredSettings = {
+        ...normalizeSettings({
+          ...raw,
+          language: raw.language || 'zh-CN',
+          answerLanguage: raw.answerLanguage || 'auto'
+        }),
+        promptStandardVersion:
+          typeof raw.promptStandardVersion === 'number' ? raw.promptStandardVersion : 0,
+        providers: raw.providers ?? defaultProviders()
+      }
       for (const provider of merged.providers) {
         if (typeof provider.priceIn !== 'number' || typeof provider.priceOut !== 'number') {
           const preset = PROVIDER_PRESETS.find((item) => item.id === provider.id)
@@ -272,46 +249,7 @@ export class SettingsStore {
   }
 
   update(patch: SettingsPatch): StoredSettings {
-    const next = { ...this.data }
-    if (patch.language === 'system' || patch.language === 'zh-CN' || patch.language === 'en-US') {
-      next.language = patch.language
-    }
-    if (
-      patch.answerLanguage === 'auto' ||
-      patch.answerLanguage === 'zh-CN' ||
-      patch.answerLanguage === 'en-US'
-    ) {
-      next.answerLanguage = patch.answerLanguage
-    }
-    if (typeof patch.enabled === 'boolean') next.enabled = patch.enabled
-    if (typeof patch.localOnly === 'boolean') next.localOnly = patch.localOnly
-    if (patch.filterMode === 'all' || patch.filterMode === 'whitelist') next.filterMode = patch.filterMode
-    if (Array.isArray(patch.whitelist)) {
-      next.whitelist = Array.from(
-        new Set(patch.whitelist.map((s) => String(s).trim()).filter(Boolean))
-      ).slice(0, 80)
-    }
-    if (typeof patch.prompt === 'string' && patch.prompt.trim()) next.prompt = patch.prompt.trim()
-    if (typeof patch.defaultProviderId === 'string') next.defaultProviderId = patch.defaultProviderId
-    if (typeof patch.defaultModel === 'string' && patch.defaultModel.trim()) {
-      next.defaultModel = patch.defaultModel.trim()
-    }
-    if (typeof patch.maxChars === 'number') {
-      next.maxChars = Math.min(20000, Math.max(100, Math.round(patch.maxChars)))
-    }
-    if (typeof patch.launchAtLogin === 'boolean') next.launchAtLogin = patch.launchAtLogin
-    if (typeof patch.useContext === 'boolean') next.useContext = patch.useContext
-    if (typeof patch.historyEnabled === 'boolean') next.historyEnabled = patch.historyEnabled
-    if (typeof patch.autoDownloadUpdates === 'boolean') {
-      next.autoDownloadUpdates = patch.autoDownloadUpdates
-    }
-    if (typeof patch.checkUpdatesOnStartup === 'boolean') {
-      next.checkUpdatesOnStartup = patch.checkUpdatesOnStartup
-    }
-    if (typeof patch.contextChars === 'number') {
-      next.contextChars = Math.min(1000, Math.max(100, Math.round(patch.contextChars)))
-    }
-    this.data = next
+    this.data = applySettingsPatch(this.data, patch)
     this.scheduleSave()
     return this.data
   }

@@ -4,6 +4,12 @@ const EVENT_CHANNELS = [
   'panel:init',
   'panel:reset',
   'panel:context',
+  'panel:depth',
+  'panel:domain',
+  'panel:diagnosis-option',
+  'panel:light-check-option',
+  'panel:diagnosis',
+  'panel:replace',
   'panel:delta',
   'panel:done',
   'panel:error'
@@ -16,7 +22,16 @@ const api = {
   panelReady: () => ipcRenderer.invoke('panel:ready'),
   panelClose: () => ipcRenderer.invoke('panel:close'),
   panelRegenerate: () => ipcRenderer.invoke('panel:regenerate'),
-  panelAsk: (question: string) => ipcRenderer.invoke('panel:ask', question),
+  panelSetDepth: (depth: 'brief' | 'standard' | 'deep') =>
+    ipcRenderer.invoke('panel:set-depth', depth),
+  panelSetDomain: (domain: 'general' | 'programming') =>
+    ipcRenderer.invoke('panel:set-domain', domain),
+  panelSetFullDiagnosis: (enabled: boolean) =>
+    ipcRenderer.invoke('panel:set-full-diagnosis', enabled),
+  panelSetLightCheck: (enabled: boolean) =>
+    ipcRenderer.invoke('panel:set-light-check', enabled),
+  panelAsk: (payload: { question: string; files?: string[]; replaceLast?: boolean }) =>
+    ipcRenderer.invoke('panel:ask', payload),
   panelFavorite: () => ipcRenderer.invoke('panel:favorite'),
   panelSetPinned: (pinned: boolean) => ipcRenderer.invoke('panel:pin', pinned),
   panelSwitchModel: (payload: { providerId: string; model: string }) =>

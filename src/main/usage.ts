@@ -1,8 +1,7 @@
-import { app } from 'electron'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, appendFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { UsageRecord, UsageSummary } from '../shared/types'
-import { summarizeUsage } from './usageSummary'
+import { summarizeUsage } from './usageSummary.ts'
 
 const MAX_RECORDS = 20000
 const REWRITE_BATCH = 200
@@ -11,30 +10,46 @@ export class UsageStore {
   private file: string
   private records: UsageRecord[] = []
   private pendingDrops = 0
+  private loadError = false
 
-  constructor() {
-    const dir = app.getPath('userData')
+  constructor(dir: string) {
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
     this.file = join(dir, 'usage.jsonl')
-    if (existsSync(this.file)) {
-      try {
-        const lines = readFileSync(this.file, 'utf8').split('\n')
-        for (const line of lines) {
-          if (!line.trim()) continue
-          try {
-            this.records.push(JSON.parse(line) as UsageRecord)
-          } catch {
-            /* skip malformed line */
-          }
+    this.load()
+  }
+
+  private load(): void {
+    this.records = []
+    this.loadError = false
+    if (!existsSync(this.file)) return
+    try {
+      const lines = readFileSync(this.file, 'utf8').split('\n')
+      for (const line of lines) {
+        if (!line.trim()) continue
+        try {
+          this.records.push(JSON.parse(line) as UsageRecord)
+        } catch {
+          /* skip malformed line */
         }
-      } catch {
-        /* start empty if unreadable */
       }
+    } catch (error) {
+      console.error('[usage] 读取失败，使用空记录', error)
+      this.loadError = true
     }
     if (this.records.length > MAX_RECORDS) {
       this.records = this.records.slice(-MAX_RECORDS)
       if (this.rewrite()) this.pendingDrops = 0
     }
+  }
+
+  /**
+   * 上次读取失败时重新读一次：用户点「重试」即可恢复，
+   * 返回值表示本次读取是否仍然失败。
+   */
+  loadFailed(): boolean {
+    if (!this.loadError) return false
+    this.load()
+    return this.loadError
   }
 
   add(rec: UsageRecord): void {

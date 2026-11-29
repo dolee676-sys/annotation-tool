@@ -1,5 +1,6 @@
 node_modules/
 out/
+coverage/
 release/
 .probe/
 vibe_images/
@@ -9,9 +10,25 @@ selftest/run.log
 selftest/result.json
 *.tsbuildinfo
 selftest/about.png
+AGENTS.md
+TRAE_TESTER.md
+LEAD_TO_TRAE.md
+TRAE_TO_LEAD.md
+WORKBUDDY_RULES.md
+LEAD_TO_WORKBUDDY.md
+WORKBUDDY_TO_LEAD.md
+AGENT_AUTOMATION_STATE.md
+TRAE_TO_QODER.md
+.workbuddy/
+.brooks-lint-history.json
+build/latest.json
 
 .env
 .env.*
 *.pem
 *.key
 *.p12
+
+# Android tablet build
+android-tablet/build/
+android-tablet/keystore/

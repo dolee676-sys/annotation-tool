@@ -1,6 +1,37 @@
-import type { AnswerLanguageSetting, LanguageSetting, Locale } from './i18n'
+import type { Locale } from './i18n'
+import type {
+  AnswerDepth,
+  DetectedApp,
+  DomainMode,
+  ProjectMode,
+  SettingsPatch,
+  SettingsView
+} from './settingsSchema'
+
+export type {
+  AnswerDepth,
+  DetectedApp,
+  DomainMode,
+  ProjectMode,
+  SettingsPatch,
+  SettingsView
+} from './settingsSchema'
+export { DEFAULT_PROMPT, DEFAULT_PROMPT_EN } from './prompts.ts'
 
 export type ProviderKind = 'ollama' | 'openai'
+
+export interface ProjectIndexInfo {
+  currentPath: string
+  referencePath: string
+  fileCount: number
+  configCount: number
+  missing: string[]
+  changed: string[]
+  evidenceFiles: string[]
+  unresolvedFiles: string[]
+  ok: boolean
+  error?: string
+}
 
 export interface ProviderView {
   id: string
@@ -15,12 +46,6 @@ export interface ProviderView {
   priceOut: number
 }
 
-export interface DetectedApp {
-  name: string
-  lastSeen: number
-  count: number
-}
-
 export interface AppEntry {
   processName: string
   name: string
@@ -28,26 +53,6 @@ export interface AppEntry {
   title?: string
   running: boolean
   installed: boolean
-}
-
-export interface SettingsView {
-  language: LanguageSetting
-  answerLanguage: AnswerLanguageSetting
-  enabled: boolean
-  localOnly: boolean
-  filterMode: 'all' | 'whitelist'
-  whitelist: string[]
-  detectedApps: DetectedApp[]
-  prompt: string
-  defaultProviderId: string
-  defaultModel: string
-  maxChars: number
-  launchAtLogin: boolean
-  useContext: boolean
-  contextChars: number
-  historyEnabled: boolean
-  autoDownloadUpdates: boolean
-  checkUpdatesOnStartup: boolean
 }
 
 export interface AppState {
@@ -151,12 +156,14 @@ export interface PanelInit {
   providerName: string
   model: string
   options: PanelModelOption[]
+  depth: AnswerDepth
+  domain: DomainMode
+  fullProjectDiagnosis: boolean
+  lightCheck: boolean
   localOnly: boolean
   contextChars: number
   contextEnabled: boolean
   contextPending: boolean
-  truncated: boolean
-  maxChars: number
 }
 
 export interface PanelContext {
@@ -188,6 +195,8 @@ export interface HistoryRecord {
   question?: string
   answer: string
   contextChars?: number
+  depth?: AnswerDepth
+  domain?: DomainMode
   totalTokens: number
   cost: number
   ok: boolean
@@ -206,6 +215,12 @@ export interface HistorySummary {
   cost: number
 }
 
+export interface FavoriteTurn {
+  question?: string
+  answer: string
+  text: string
+}
+
 export interface FavoriteRecord {
   id: string
   turnId: string
@@ -216,8 +231,12 @@ export interface FavoriteRecord {
   model: string
   text: string
   question?: string
+  title?: string
   answer: string
+  thread?: FavoriteTurn[]
   contextChars?: number
+  depth?: AnswerDepth
+  domain?: DomainMode
   totalTokens: number
   cost: number
 }
@@ -247,25 +266,6 @@ export interface PanelError {
   message: string
 }
 
-export interface SettingsPatch {
-  language?: LanguageSetting
-  answerLanguage?: AnswerLanguageSetting
-  enabled?: boolean
-  localOnly?: boolean
-  filterMode?: 'all' | 'whitelist'
-  whitelist?: string[]
-  prompt?: string
-  defaultProviderId?: string
-  defaultModel?: string
-  maxChars?: number
-  launchAtLogin?: boolean
-  useContext?: boolean
-  contextChars?: number
-  historyEnabled?: boolean
-  autoDownloadUpdates?: boolean
-  checkUpdatesOnStartup?: boolean
-}
-
 export interface ProviderPatch {
   id?: string
   name: string
@@ -282,11 +282,3 @@ export interface TestProviderResult {
   models: string[]
   error?: string
 }
-
-export const DEFAULT_PROMPT = `你是一位严谨的阅读注解助手。只围绕选中的内容回答；专业术语要点破，不写客套话。
-使用 Markdown，控制在 300 字以内。
-回答顺序由应用按「词 / 问题 / 段落」自动决定，不需要在这段提示词里重复。`
-
-export const DEFAULT_PROMPT_EN = `You are a rigorous reading annotation assistant. Answer only about the selected content, name technical terms plainly, and skip pleasantries.
-Use Markdown and keep the answer under 300 words.
-The app chooses the answer structure for words, questions, and paragraphs automatically; do not repeat it here.`

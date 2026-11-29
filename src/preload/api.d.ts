@@ -1,6 +1,8 @@
 import type {
+  AnswerDepth,
   AppEntry,
   AppState,
+  DomainMode,
   FavoriteRecord,
   FavoriteToggleResult,
   HistoryCompressProgress,
@@ -12,6 +14,7 @@ import type {
   PanelContext,
   PanelInit,
   PanelModelOption,
+  ProjectIndexInfo,
   ProviderPatch,
   SettingsPatch,
   TestProviderResult,
@@ -23,10 +26,16 @@ import type {
 export interface PanelReset {
   mode: 'annotate' | 'ask'
   followUp?: boolean
+  replaceLast?: boolean
   question?: string
+  files?: string[]
   providerId: string
   providerName: string
   model: string
+  depth: AnswerDepth
+  domain: DomainMode
+  fullProjectDiagnosis: boolean
+  lightCheck: boolean
   localOnly: boolean
 }
 
@@ -60,23 +69,43 @@ export interface ZhujieApi {
   panelReady(): Promise<boolean>
   panelClose(): Promise<boolean>
   panelRegenerate(): Promise<boolean>
-  panelAsk(question: string): Promise<boolean>
+  panelSetDepth(depth: AnswerDepth): Promise<boolean>
+  panelSetDomain(domain: DomainMode): Promise<boolean>
+  panelSetFullDiagnosis(enabled: boolean): Promise<boolean>
+  panelSetLightCheck(enabled: boolean): Promise<boolean>
+  panelAsk(payload: { question: string; files?: string[]; replaceLast?: boolean }): Promise<boolean>
   panelFavorite(): Promise<FavoriteToggleResult>
   panelSetPinned(pinned: boolean): Promise<boolean>
   panelSwitchModel(payload: { providerId: string; model: string }): Promise<boolean>
   panelOpenSettings(): Promise<boolean>
+  projectPickFolder(): Promise<string>
+  projectPreview(payload?: { currentPath?: string; referencePath?: string }): Promise<ProjectIndexInfo>
   minimizeWindow(): Promise<boolean>
   hideWindow(): Promise<boolean>
+  quitApp(): Promise<boolean>
   on(channel: 'state:changed', callback: (payload: AppState) => void): () => void
   on(channel: 'usage:changed', callback: () => void): () => void
   on(channel: 'panel:init', callback: (payload: PanelInit) => void): () => void
   on(channel: 'panel:reset', callback: (payload: PanelReset) => void): () => void
   on(channel: 'panel:context', callback: (payload: PanelContext) => void): () => void
+  on(channel: 'panel:depth', callback: (payload: { depth: AnswerDepth }) => void): () => void
+  on(channel: 'panel:domain', callback: (payload: { domain: DomainMode }) => void): () => void
+  on(
+    channel: 'panel:diagnosis-option',
+    callback: (payload: { enabled: boolean }) => void
+  ): () => void
+  on(
+    channel: 'panel:light-check-option',
+    callback: (payload: { enabled: boolean }) => void
+  ): () => void
+  on(channel: 'panel:diagnosis', callback: (payload: { message: string }) => void): () => void
+  on(channel: 'panel:replace', callback: (payload: { text: string }) => void): () => void
   on(channel: 'panel:delta', callback: (payload: { chunk: string }) => void): () => void
   on(channel: 'panel:done', callback: (payload: PanelDone) => void): () => void
   on(channel: 'panel:error', callback: (payload: PanelError) => void): () => void
   on(channel: 'history:changed', callback: () => void): () => void
   on(channel: 'favorites:changed', callback: () => void): () => void
+  on(channel: 'settings:navigate', callback: (tab: string) => void): () => void
   on(channel: 'update:progress', callback: (payload: UpdateProgress) => void): () => void
   on(
     channel: 'history:compress-progress',

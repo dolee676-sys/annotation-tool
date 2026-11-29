@@ -11,17 +11,36 @@ export class HistoryStore {
   private records: HistoryRecord[] = []
   private summaries: HistorySummary[] = []
   private pendingDrops = 0
+  private loadError = false
 
   constructor(dir: string) {
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
     this.file = join(dir, 'history.jsonl')
     this.summaryFile = join(dir, 'history-summaries.json')
-    this.records = readRecords(this.file)
-    this.summaries = readSummaries(this.summaryFile)
+    this.load()
+  }
+
+  private load(): void {
+    this.loadError = false
+    const records = readRecords(this.file)
+    const summaries = readSummaries(this.summaryFile)
+    this.records = records.items
+    this.summaries = summaries.items
+    if (records.failed || summaries.failed) this.loadError = true
     if (this.records.length > HISTORY_LIMIT) {
       this.records = this.records.slice(-HISTORY_LIMIT)
       if (this.rewriteRecords()) this.pendingDrops = 0
     }
+  }
+
+  /**
+   * 上次读取失败时重新读一次：用户点「重试」即可恢复，
+   * 返回值表示本次读取是否仍然失败。
+   */
+  loadFailed(): boolean {
+    if (!this.loadError) return false
+    this.load()
+    return this.loadError
   }
 
   newId(): string {
@@ -135,8 +154,8 @@ export class HistoryStore {
   }
 }
 
-function readRecords(file: string): HistoryRecord[] {
-  if (!existsSync(file)) return []
+function readRecords(file: string): { items: HistoryRecord[]; failed: boolean } {
+  if (!existsSync(file)) return { items: [], failed: false }
   const records: HistoryRecord[] = []
   try {
     for (const line of readFileSync(file, 'utf8').split('\n')) {
@@ -147,19 +166,21 @@ function readRecords(file: string): HistoryRecord[] {
         /* skip malformed line */
       }
     }
-  } catch {
-    /* start empty if unreadable */
+  } catch (error) {
+    console.error('[history] 读取失败，显示空列表', error)
+    return { items: [], failed: true }
   }
-  return records
+  return { items: records, failed: false }
 }
 
-function readSummaries(file: string): HistorySummary[] {
-  if (!existsSync(file)) return []
+function readSummaries(file: string): { items: HistorySummary[]; failed: boolean } {
+  if (!existsSync(file)) return { items: [], failed: false }
   try {
     const parsed = JSON.parse(readFileSync(file, 'utf8')) as unknown
-    return Array.isArray(parsed) ? (parsed as HistorySummary[]) : []
-  } catch {
-    return []
+    return { items: Array.isArray(parsed) ? (parsed as HistorySummary[]) : [], failed: false }
+  } catch (error) {
+    console.error('[history] 压缩摘要读取失败', error)
+    return { items: [], failed: true }
   }
 }
 

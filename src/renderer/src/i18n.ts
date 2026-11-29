@@ -1,4 +1,4 @@
-import { translate, type Locale } from '../../shared/i18n'
+import { translate, type Locale } from '../../shared/i18n.ts'
 
 let locale: Locale = 'zh-CN'
 

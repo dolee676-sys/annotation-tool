@@ -1,6 +1,6 @@
 {
   "name": "zhujie",
-  "version": "0.1.28",
+  "version": "0.1.48",
   "description": "划词注解 · 选中文字，旁边出现「注解」，点开由本机模型解析",
   "main": "out/main/index.js",
   "author": "piona",
@@ -10,7 +10,8 @@
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "test": "node --test tests/core.test.ts tests/ai.test.ts tests/selection.test.ts tests/updates.e2e.test.ts tests/history.test.ts tests/settings.test.ts tests/compress.test.ts",
+    "test": "node --test tests/core.test.ts tests/ai.test.ts tests/selection.test.ts tests/updates.e2e.test.ts tests/history.test.ts tests/settings.test.ts tests/compress.test.ts tests/ideContext.test.ts tests/projectContext.test.ts tests/projectBuild.test.ts tests/annotationRequest.test.ts tests/rendererLogic.test.ts tests/storeErrors.test.ts",
+    "test:coverage": "c8 --reporter=text --reporter=html --include=src/shared/**/*.ts --include=src/renderer/src/logic/**/*.ts --check-coverage --lines=80 --functions=80 --branches=80 --statements=80 npm test",
     "selftest": "electron-vite build && electron . --selftest",
     "dist": "electron-vite build && electron-builder --win --x64"
   },
@@ -26,6 +27,7 @@
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",
     "@vitejs/plugin-react": "^4.3.4",
+    "c8": "^12.0.0",
     "electron": "^33.2.1",
     "electron-builder": "^25.1.8",
     "electron-vite": "^2.3.0",

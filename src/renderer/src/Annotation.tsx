@@ -1,11 +1,12 @@
 import DOMPurify from 'dompurify'
 import { marked } from 'marked'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { PanelDone, PanelInit, PanelMode } from '../../shared/types'
+import type { AnswerDepth, DomainMode, PanelDone, PanelInit, PanelMode } from '../../shared/types'
 import { formatCny, formatUsageMultiplier } from '../../shared/pricing'
 import { modelDisplayName } from '../../shared/modelCatalog'
 import { translate, type Locale } from '../../shared/i18n'
 import { presetDisplayName } from '../../shared/presets'
+import { insertCardAt, shouldReplaceLastCard } from './logic/followUp'
 
 marked.setOptions({ gfm: true, breaks: true })
 
@@ -64,10 +65,16 @@ type Status = 'idle' | 'waiting' | 'streaming' | 'done' | 'error'
 interface ResetPayload {
   mode: PanelMode
   followUp?: boolean
+  replaceLast?: boolean
   question?: string
+  files?: string[]
   providerId: string
   providerName: string
   model: string
+  depth: AnswerDepth
+  domain: DomainMode
+  fullProjectDiagnosis: boolean
+  lightCheck: boolean
   localOnly: boolean
 }
 
@@ -75,6 +82,7 @@ interface FollowUp {
   id: number
   question: string
   answer: string
+  files?: string[]
   status: Status
   error: string
   meta: PanelDone | null
@@ -102,10 +110,15 @@ export function Panel(): JSX.Element {
   const [init, setInit] = useState<PanelInit | null>(null)
   const [mode, setMode] = useState<PanelMode>('annotate')
   const [model, setModel] = useState('')
+  const [depth, setDepth] = useState<AnswerDepth>('standard')
+  const [domain, setDomain] = useState<DomainMode>('general')
+  const [fullProjectDiagnosis, setFullProjectDiagnosis] = useState(false)
+  const [lightCheck, setLightCheck] = useState(false)
   const [initialAnswer, setInitialAnswer] = useState('')
   const [initialStatus, setInitialStatus] = useState<Status>('waiting')
   const [initialError, setInitialError] = useState('')
   const [initialMeta, setInitialMeta] = useState<PanelDone | null>(null)
+  const [diagnosisMessage, setDiagnosisMessage] = useState('')
   const [followUps, setFollowUps] = useState<FollowUp[]>([])
   const [question, setQuestion] = useState('')
   const [pinnedOpen, setPinnedOpen] = useState(false)
@@ -125,9 +138,14 @@ export function Panel(): JSX.Element {
       setInit(payload)
       setMode(payload.mode)
       setModel(payload.model)
+      setDepth(payload.depth ?? 'standard')
+      setDomain(payload.domain ?? 'general')
+      setFullProjectDiagnosis(payload.fullProjectDiagnosis ?? false)
+      setLightCheck(payload.lightCheck ?? false)
       setInitialAnswer('')
       setInitialError('')
       setInitialMeta(null)
+      setDiagnosisMessage('')
       setInitialStatus(payload.mode === 'ask' ? 'idle' : 'waiting')
       setFollowUps([])
       setQuestion('')
@@ -140,22 +158,45 @@ export function Panel(): JSX.Element {
     const offReset = window.zhujie.on('panel:reset', (payload: ResetPayload) => {
       setMode(payload.mode)
       setModel(payload.model)
+      if (payload.depth) setDepth(payload.depth)
+      if (payload.domain) setDomain(payload.domain)
+      if (typeof payload.fullProjectDiagnosis === 'boolean') {
+        setFullProjectDiagnosis(payload.fullProjectDiagnosis)
+      }
+      if (typeof payload.lightCheck === 'boolean') setLightCheck(payload.lightCheck)
       setInitialError('')
       setFavorited(false)
       setFavoriteError('')
       if (payload.followUp) {
         target.current = 'followup'
-        setFollowUps((prev) => [
-          ...prev,
-          {
-            id: nextFollowUpId.current++,
-            question: payload.question ?? '',
-            answer: '',
-            status: 'waiting',
-            error: '',
-            meta: null
+        setFollowUps((prev) => {
+          if (payload.replaceLast && prev.length > 0) {
+            const next = [...prev]
+            const last = next[next.length - 1]
+            next[next.length - 1] = {
+              ...last,
+              question: payload.question ?? last.question,
+              answer: '',
+              files: payload.files ?? [],
+              status: 'waiting',
+              error: '',
+              meta: null
+            }
+            return next
           }
-        ])
+          return [
+            ...prev,
+            {
+              id: nextFollowUpId.current++,
+              question: payload.question ?? '',
+              answer: '',
+              files: payload.files ?? [],
+              status: 'waiting',
+              error: '',
+              meta: null
+            }
+          ]
+        })
         setQuestion('')
       } else {
         target.current = 'initial'
@@ -170,7 +211,38 @@ export function Panel(): JSX.Element {
     const offContext = window.zhujie.on('panel:context', (payload) => {
       setInit((prev) => (prev ? { ...prev, ...payload } : prev))
     })
+    const offDepth = window.zhujie.on('panel:depth', ({ depth: next }) => {
+      setDepth(next)
+    })
+    const offDomain = window.zhujie.on('panel:domain', ({ domain: next }) => {
+      setDomain(next)
+    })
+    const offDiagnosisOption = window.zhujie.on('panel:diagnosis-option', ({ enabled }) => {
+      setFullProjectDiagnosis(enabled)
+    })
+    const offLightCheckOption = window.zhujie.on('panel:light-check-option', ({ enabled }) => {
+      setLightCheck(enabled)
+    })
+    const offDiagnosis = window.zhujie.on('panel:diagnosis', ({ message }) => {
+      setDiagnosisMessage(message)
+    })
+    const offReplace = window.zhujie.on('panel:replace', ({ text }) => {
+      setDiagnosisMessage('')
+      if (target.current === 'followup') {
+        setFollowUps((prev) => {
+          if (prev.length === 0) return prev
+          const next = [...prev]
+          const last = { ...next[next.length - 1] }
+          last.answer = text
+          next[next.length - 1] = last
+          return next
+        })
+      } else {
+        setInitialAnswer(text)
+      }
+    })
     const offDelta = window.zhujie.on('panel:delta', ({ chunk }: { chunk: string }) => {
+      setDiagnosisMessage('')
       if (target.current === 'followup') {
         setFollowUps((prev) => {
           if (prev.length === 0) return prev
@@ -187,6 +259,7 @@ export function Panel(): JSX.Element {
       }
     })
     const offDone = window.zhujie.on('panel:done', (payload: PanelDone) => {
+      setDiagnosisMessage('')
       if (target.current === 'followup') {
         setFollowUps((prev) => {
           if (prev.length === 0) return prev
@@ -203,6 +276,7 @@ export function Panel(): JSX.Element {
       }
     })
     const offError = window.zhujie.on('panel:error', ({ message }: { message: string }) => {
+      setDiagnosisMessage('')
       if (target.current === 'followup') {
         setFollowUps((prev) => {
           if (prev.length === 0) return prev
@@ -234,6 +308,12 @@ export function Panel(): JSX.Element {
       offInit()
       offReset()
       offContext()
+      offDepth()
+      offDomain()
+      offDiagnosisOption()
+      offLightCheckOption()
+      offDiagnosis()
+      offReplace()
       offDelta()
       offDone()
       offError()
@@ -292,6 +372,7 @@ export function Panel(): JSX.Element {
     (current?.multiplier != null && current.multiplier > 0 && current.multiplier <= 0.5)
 
   const busy =
+    Boolean(diagnosisMessage) ||
     initialStatus === 'waiting' ||
     initialStatus === 'streaming' ||
     followUps.some((item) => item.status === 'waiting' || item.status === 'streaming')
@@ -319,7 +400,19 @@ export function Panel(): JSX.Element {
   const latestStatus = followUps.length ? followUps[followUps.length - 1].status : initialStatus
 
   const copy = async (): Promise<void> => {
-    const parts = [initialAnswer, ...followUps.map((item) => item.answer)].filter(Boolean)
+    const parts = [
+      initialAnswer,
+      ...followUps.map((item) =>
+        item.answer
+          ? item.question
+            ? t('问：{question}\n答：{answer}', {
+                question: item.question,
+                answer: item.answer
+              })
+            : item.answer
+          : ''
+      )
+    ].filter(Boolean)
     await window.zhujie.writeClipboard(parts.join('\n\n---\n\n') || init?.text || '')
     setCopied(true)
     setTimeout(() => setCopied(false), 1400)
@@ -337,16 +430,40 @@ export function Panel(): JSX.Element {
     if (!text || !canAsk) return
     setQuestion('')
     stickToBottom.current = true
-    void window.zhujie.panelAsk(text)
+    void window.zhujie.panelAsk({ question: text }).then((ok) => {
+      if (!ok) setQuestion((current) => current || text)
+    })
   }
 
   const retryFollowUp = (item: FollowUp): void => {
-    setFollowUps((prev) => prev.filter((entry) => entry.id !== item.id))
     stickToBottom.current = true
-    void window.zhujie.panelAsk(item.question)
+    if (shouldReplaceLastCard(followUps, item.id)) {
+      void window.zhujie.panelAsk({
+        question: item.question,
+        files: item.files ?? [],
+        replaceLast: true
+      })
+      return
+    }
+    // 旧错误卡重试按新的一轮追加；只有主进程没派发（返回 false）才把旧卡
+    // 原位放回，避免失败后同一问题出现两张错误卡。
+    const index = followUps.findIndex((entry) => entry.id === item.id)
+    setFollowUps((prev) => prev.filter((entry) => entry.id !== item.id))
+    void window.zhujie
+      .panelAsk({ question: item.question, files: item.files ?? [] })
+      .then((ok) => {
+        if (ok) return
+        setFollowUps((prev) =>
+          prev.some((entry) => entry.id === item.id)
+            ? prev
+            : insertCardAt(prev, index < 0 ? prev.length : index, item)
+        )
+      })
   }
 
-  const placeholder = contextPending
+  const placeholder = diagnosisMessage
+    ? diagnosisMessage
+    : contextPending
     ? t('正在读取上下文…')
     : !canAsk
       ? mode === 'annotate' && (initialStatus === 'waiting' || initialStatus === 'streaming')
@@ -358,7 +475,9 @@ export function Panel(): JSX.Element {
           ? t('继续问这段文字…')
           : t('想问这段文字什么？')
 
-  const footerStatus = contextPending
+  const footerStatus = diagnosisMessage
+    ? diagnosisMessage
+    : contextPending
     ? t('正在读取上下文')
     : busy
       ? initialStatus === 'waiting' && followUps.length === 0
@@ -387,9 +506,71 @@ export function Panel(): JSX.Element {
           </div>
         </div>
         <div className="panel-actions">
+          {domain === 'programming' && (
+            <button
+              className="icon-btn domain active"
+              title={t('关闭编程模式，回到通用')}
+              aria-pressed={true}
+              disabled={busy || contextPending}
+              onClick={() => void window.zhujie.panelSetDomain('general')}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M8.5 7.5L4 12l4.5 4.5" />
+                <path d="M15.5 7.5L20 12l-4.5 4.5" />
+                <path d="M13.5 5l-3 14" />
+              </svg>
+            </button>
+          )}
+          {domain === 'programming' && (
+            <>
+              <button
+                className={lightCheck ? 'icon-btn check active' : 'icon-btn check'}
+                title={t('轻量检查（仅下一次提问）：先编译项目一次，再结合该问题回答')}
+                aria-pressed={lightCheck}
+                disabled={contextPending}
+                onClick={() => void window.zhujie.panelSetLightCheck(!lightCheck)}
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M13 2L4.5 13.5H11l-1 8.5 8.5-12H12l1-8z" />
+                </svg>
+              </button>
+              <button
+                className={fullProjectDiagnosis ? 'icon-btn scan active' : 'icon-btn scan'}
+                title={t('全盘诊断（仅下一次提问）：编译并读取全部源码、配置和依赖后定位根因')}
+                aria-pressed={fullProjectDiagnosis}
+                disabled={contextPending}
+                onClick={() =>
+                  void window.zhujie.panelSetFullDiagnosis(!fullProjectDiagnosis)
+                }
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="7" />
+                  <circle cx="12" cy="12" r="2" />
+                  <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+                </svg>
+              </button>
+            </>
+          )}
+          <button
+            className={depth === 'deep' ? 'icon-btn depth active' : 'icon-btn depth'}
+            title={
+              depth === 'deep'
+                ? t('关闭增强理解，回到标准')
+                : t('增强理解：扩大上下文，按六段式深解')
+            }
+            aria-pressed={depth === 'deep'}
+            disabled={busy || contextPending}
+            onClick={() => void window.zhujie.panelSetDepth(depth === 'deep' ? 'standard' : 'deep')}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+              <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z" />
+              <path d="M18.4 15.2l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7.7-2z" />
+            </svg>
+          </button>
           <select
             className="model-select"
             value={selectedValue}
+            disabled={Boolean(diagnosisMessage)}
             onChange={(event) => {
               const [providerId, ...rest] = event.target.value.split('::')
               const nextModel = rest.join('::')
@@ -496,12 +677,6 @@ export function Panel(): JSX.Element {
           ) : (
             ''
           )}
-          {init?.truncated && (
-            <span className="quote-warn">
-              {' '}
-              {t(' · 已截断，仅发送前 {count} 字', { count: init.maxChars })}
-            </span>
-          )}
         </div>
         <p>{init?.text ?? ''}</p>
         {init?.text && init.text.length > 120 && <div className="quote-fade" aria-hidden="true" />}
@@ -598,27 +773,34 @@ export function Panel(): JSX.Element {
           submitAsk()
         }}
       >
-        <input
-          value={question}
-          placeholder={placeholder}
-          maxLength={4000}
-          onChange={(event) => setQuestion(event.target.value)}
-          onCompositionStart={() => {
-            composing.current = true
-          }}
-          onCompositionEnd={() => {
-            composing.current = false
-          }}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.keyCode === 229)) {
+        <div className="ask-input-row">
+          <textarea
+            value={question}
+            placeholder={placeholder}
+            title={domain === 'programming' ? t('可直接粘贴完整报错栈，带文件路径和行号时定位更准确') : undefined}
+            rows={2}
+            onChange={(event) => setQuestion(event.target.value)}
+            onCompositionStart={() => {
+              composing.current = true
+            }}
+            onCompositionEnd={() => {
+              composing.current = false
+            }}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter' || event.shiftKey) return
+              if (event.nativeEvent.isComposing || event.keyCode === 229) {
+                event.preventDefault()
+                return
+              }
               event.preventDefault()
-            }
-          }}
-          disabled={!canAsk}
-        />
-        <button type="submit" disabled={!question.trim() || !canAsk}>
-          {t('提问')}
-        </button>
+              submitAsk()
+            }}
+            disabled={!canAsk}
+          />
+          <button type="submit" disabled={!question.trim() || !canAsk}>
+            {t('提问')}
+          </button>
+        </div>
       </form>
 
       <footer className="panel-foot">
@@ -635,6 +817,8 @@ export function Panel(): JSX.Element {
           </span>
         )}
         {init && init.contextChars > 0 && <span className="context-badge">{t('结合上下文')}</span>}
+        {domain === 'programming' && <span className="domain-badge">{t('编程')}</span>}
+        {depth === 'deep' && <span className="depth-badge">{t('增强')}</span>}
         {pinnedOpen && <span className="pin-badge">{t('已钉住')}</span>}
         {init?.localOnly && <span className="local-badge">{t('仅本机')}</span>}
       </footer>

@@ -1,4 +1,3 @@
-import { app } from 'electron'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { FavoriteRecord } from '../shared/types'
@@ -8,23 +7,40 @@ const MAX_FAVORITES = 500
 export class FavoriteStore {
   private file: string
   private items: FavoriteRecord[] = []
+  private loadError = false
 
-  constructor() {
-    const dir = app.getPath('userData')
+  constructor(dir: string) {
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
     this.file = join(dir, 'favorites.json')
-    if (existsSync(this.file)) {
-      try {
-        const parsed = JSON.parse(readFileSync(this.file, 'utf8')) as unknown
-        if (Array.isArray(parsed)) this.items = parsed as FavoriteRecord[]
-      } catch {
-        console.error('[favorites] 读取失败，使用空列表')
-      }
+    this.load()
+  }
+
+  private load(): void {
+    this.items = []
+    this.loadError = false
+    if (!existsSync(this.file)) return
+    try {
+      const parsed = JSON.parse(readFileSync(this.file, 'utf8')) as unknown
+      if (Array.isArray(parsed)) this.items = parsed as FavoriteRecord[]
+      else this.loadError = true
+    } catch (error) {
+      console.error('[favorites] 读取失败，使用空列表', error)
+      this.loadError = true
     }
     if (this.items.length > MAX_FAVORITES) {
       this.items = this.items.slice(-MAX_FAVORITES)
       this.rewrite()
     }
+  }
+
+  /**
+   * 上次读取失败时重新读一次：用户点「重试」即可恢复，
+   * 返回值表示本次读取是否仍然失败。
+   */
+  loadFailed(): boolean {
+    if (!this.loadError) return false
+    this.load()
+    return this.loadError
   }
 
   newId(): string {
@@ -46,6 +62,15 @@ export class FavoriteStore {
 
   findByTurnId(turnId: string): FavoriteRecord | undefined {
     return this.items.find((item) => item.turnId === turnId)
+  }
+
+  setTitle(id: string, title: string): boolean {
+    if (!this.items.some((item) => item.id === id)) return false
+    const previous = this.items
+    this.items = this.items.map((item) => (item.id === id ? { ...item, title } : item))
+    if (this.rewrite()) return true
+    this.items = previous
+    return false
   }
 
   remove(id: string): boolean {

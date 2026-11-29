@@ -18,6 +18,10 @@
     "src/main/**/*.ts",
     "src/preload/**/*.ts",
     "src/shared/**/*.ts",
+    "src/renderer/src/i18n.ts",
+    "src/renderer/src/logic/display.ts",
+    "src/renderer/src/logic/followUp.ts",
+    "src/renderer/src/logic/format.ts",
     "tests/**/*.ts"
   ]
 }

@@ -6,7 +6,8 @@ const EVENT_CHANNELS = [
   'history:changed',
   'history:compress-progress',
   'favorites:changed',
-  'update:progress'
+  'update:progress',
+  'settings:navigate'
 ] as const
 
 type EventChannel = (typeof EVENT_CHANNELS)[number]
@@ -34,9 +35,13 @@ const api = {
   installUpdate: () => ipcRenderer.invoke('updates:install'),
   openReleasePage: () => ipcRenderer.invoke('updates:open'),
   restartHook: () => ipcRenderer.invoke('hook:restart'),
+  projectPickFolder: () => ipcRenderer.invoke('project:pick-folder'),
+  projectPreview: (payload?: { currentPath?: string; referencePath?: string }) =>
+    ipcRenderer.invoke('project:preview', payload),
   writeClipboard: (text: string) => ipcRenderer.invoke('clipboard:write', text),
   minimizeWindow: () => ipcRenderer.invoke('window:minimize'),
   hideWindow: () => ipcRenderer.invoke('window:hide'),
+  quitApp: () => ipcRenderer.invoke('window:quit'),
   on: (channel: EventChannel, callback: (payload: unknown) => void) => {
     if (!EVENT_CHANNELS.includes(channel)) return () => undefined
     const listener = (_event: Electron.IpcRendererEvent, payload: unknown): void => callback(payload)

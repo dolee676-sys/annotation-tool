@@ -343,6 +343,157 @@ button {
   font-size: 10px;
 }
 
+.icon-btn.depth.active {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.icon-btn.check.active,
+.icon-btn.scan.active {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.icon-btn.domain.active {
+  color: var(--ok);
+  background: var(--ok-soft);
+}
+
+.domain-badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--ok-soft);
+  color: var(--ok);
+  font-size: 10px;
+}
+
+.depth-badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10px;
+}
+
+.depth-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.depth-options.two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.mode-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 6px 0 16px;
+}
+
+.mode-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 20px 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.mode-card strong {
+  font-family: var(--serif);
+  font-size: 19px;
+  color: var(--ink);
+}
+
+.mode-card span {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.mode-card em {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 3px 10px;
+}
+
+.mode-card:hover {
+  border-color: var(--accent);
+}
+
+.mode-card.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.mode-card.active em {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+@media (max-width: 720px) {
+  .mode-cards {
+    grid-template-columns: 1fr;
+  }
+}
+
+.depth-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 10px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.depth-option strong {
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.depth-option span {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.depth-option:hover {
+  border-color: var(--accent);
+}
+
+.depth-option.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.depth-option.active span {
+  color: var(--ink-2);
+}
+
+@media (max-width: 720px) {
+  .depth-options,
+  .depth-options.two {
+    grid-template-columns: 1fr;
+  }
+}
+
 .chip:disabled {
   cursor: default;
   opacity: 0.75;
@@ -660,6 +811,7 @@ button {
 
 .ask-bar {
   display: flex;
+  flex-direction: column;
   gap: 8px;
   padding: 10px 16px;
   border-top: 1px solid var(--line);
@@ -667,19 +819,69 @@ button {
   flex: none;
 }
 
-.ask-bar input {
+.ask-input-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.ask-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.diagnosis-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  color: var(--ink);
+  cursor: pointer;
+  user-select: none;
+}
+
+.diagnosis-toggle:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.diagnosis-toggle:has(input:disabled) {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.diagnosis-toggle input {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.ask-bar textarea {
   flex: 1;
-  height: 38px;
-  padding: 0 12px;
+  min-width: 0;
+  min-height: 56px;
+  max-height: 150px;
+  resize: vertical;
+  padding: 9px 12px;
   border: 1px solid var(--line-strong);
   border-radius: 9px;
   background: var(--paper);
   color: var(--ink);
+  font: inherit;
   font-size: 14.5px;
+  line-height: 1.4;
   outline: none;
 }
 
-.ask-bar input:focus {
+.ask-bar textarea:focus {
   border-color: var(--accent);
 }
 
@@ -691,6 +893,43 @@ button {
   background: var(--ink);
   color: var(--paper);
   font-size: 13px;
+  white-space: nowrap;
+}
+
+.ask-bar .attach-button {
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--ink);
+}
+
+.attachment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 210px;
+  padding: 3px 6px 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper);
+}
+
+.attachment-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attachment-chip button {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 16px;
 }
 
 .ask-bar button:disabled {
@@ -2117,6 +2356,33 @@ button.link {
   background: var(--surface);
 }
 
+.favorite-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0 0 6px;
+  cursor: pointer;
+  text-align: left;
+  color: var(--ink);
+}
+.favorite-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.favorite-chevron { flex: none; font-size: 10px; color: var(--accent); }
+.favorite-spacer { flex: 1; }
+
 .favorite-head {
   display: flex;
   align-items: flex-start;
@@ -2130,6 +2396,7 @@ button.link {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+  font-size: 10px;
 }
 
 .favorite-meta .muted {
@@ -2144,6 +2411,12 @@ button.link {
 
 .favorite-actions .link.danger {
   color: var(--danger);
+}
+
+.favorite-turn + .favorite-turn {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
 }
 
 .favorite-question {
@@ -2179,6 +2452,10 @@ button.link {
 }
 
 .favorite-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
   margin-top: 10px;
   padding-top: 8px;
   border-top: 1px solid var(--line);

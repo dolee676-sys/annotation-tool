@@ -4,6 +4,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { SettingsStore } from '../src/main/settings.ts'
+import {
+  applySettingsPatch,
+  createDefaultSettingsView,
+  normalizeSettings,
+  settingDefinitions
+} from '../src/shared/settingsSchema.ts'
 
 function tempDir(): string {
   return mkdtempSync(join(tmpdir(), 'zhujie-settings-test-'))
@@ -35,7 +41,25 @@ test('旧设置迁移为中文，新设置跟随系统语言', () => {
     const fresh = new SettingsStore(dir)
     assert.equal(fresh.get().language, 'system')
     assert.equal(fresh.get().answerLanguage, 'auto')
+    assert.equal(fresh.get().answerDepth, 'standard')
+    assert.equal(fresh.get().domainMode, 'general')
+    assert.equal(fresh.get().fullProjectDiagnosis, false)
+    assert.equal(fresh.get().programmingPrompt, '')
     assert.equal(fresh.get().prompt.length > 0, true)
+
+    fresh.update({ answerDepth: 'deep' })
+    assert.equal(fresh.get().answerDepth, 'deep')
+    fresh.update({ answerDepth: 'standard' })
+    assert.equal(fresh.get().answerDepth, 'standard')
+
+    fresh.update({ domainMode: 'programming' })
+    assert.equal(fresh.get().domainMode, 'programming')
+
+    fresh.update({ fullProjectDiagnosis: true })
+    assert.equal(fresh.get().fullProjectDiagnosis, true)
+
+    fresh.update({ programmingPrompt: '  CUSTOM_PROGRAMMING_PROMPT  ' })
+    assert.equal(fresh.get().programmingPrompt, 'CUSTOM_PROGRAMMING_PROMPT')
 
     const file = join(dir, 'settings.json')
     const raw = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>
@@ -94,6 +118,65 @@ test('百炼模型列表会删除不能文字对话的模型', () => {
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('设置 schema 提供隔离的默认值与完整校验', () => {
+  const first = createDefaultSettingsView()
+  const second = createDefaultSettingsView()
+  first.whitelist.push('changed')
+  assert.deepEqual(second.whitelist, [])
+
+  for (const key of Object.keys(settingDefinitions) as Array<keyof typeof settingDefinitions>) {
+    const definition = settingDefinitions[key] as unknown as {
+      defaultValue: unknown
+      normalize: (value: unknown, fallback: unknown) => unknown
+    }
+    assert.deepEqual(
+      definition.normalize(definition.defaultValue, definition.defaultValue),
+      definition.defaultValue
+    )
+  }
+
+  const current = { ...second, answerDepth: 'deep' as const }
+  const patched = applySettingsPatch(current, {
+    answerDepth: 'invalid',
+    contextChars: 5000,
+    whitelist: [' a.exe ', '', 'a.exe', 'b.exe'],
+    programmingPrompt: '  custom  ',
+    fullProjectDiagnosis: true
+  } as unknown as Parameters<typeof applySettingsPatch>[1])
+  assert.equal(patched.answerDepth, 'deep')
+  assert.equal(patched.contextChars, 1000)
+  assert.deepEqual(patched.whitelist, ['a.exe', 'b.exe'])
+  assert.equal(patched.programmingPrompt, 'custom')
+  assert.equal(patched.fullProjectDiagnosis, true)
+  assert.equal(current.contextChars, 300)
+
+  const withUnknown = applySettingsPatch(current, {
+    answerDepth: 'brief',
+    unknownFutureField: 'ignored'
+  } as unknown as Parameters<typeof applySettingsPatch>[1])
+  assert.equal(withUnknown.answerDepth, 'brief')
+  assert.equal('unknownFutureField' in withUnknown, false)
+})
+
+test('设置 schema 修复损坏值且不截断提示词', () => {
+  const longPrompt = `  ${'x'.repeat(25000)}  `
+  const settings = normalizeSettings({
+    answerDepth: 'invalid',
+    domainMode: 'invalid',
+    contextChars: Number.NaN,
+    prompt: longPrompt,
+    programmingPrompt: 42,
+    fullProjectDiagnosis: 'yes'
+  } as unknown as Parameters<typeof normalizeSettings>[0])
+
+  assert.equal(settings.answerDepth, 'standard')
+  assert.equal(settings.domainMode, 'general')
+  assert.equal(settings.contextChars, 300)
+  assert.equal(settings.prompt, longPrompt.trim())
+  assert.equal(settings.programmingPrompt, '')
+  assert.equal(settings.fullProjectDiagnosis, false)
 })
 
 test('设置中的 API Key 通过注入的加密器保存和读取', () => {
