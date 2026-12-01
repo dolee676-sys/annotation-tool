@@ -22,6 +22,8 @@
     "src/renderer/src/logic/display.ts",
     "src/renderer/src/logic/followUp.ts",
     "src/renderer/src/logic/format.ts",
+    "src/renderer/src/logic/panelView.ts",
+    "src/renderer/src/panel/types.ts",
     "tests/**/*.ts"
   ]
 }

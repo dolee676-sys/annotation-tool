@@ -11,6 +11,7 @@ import {
   takeLastTurnForRerun,
   withProjectBlock
 } from '../src/main/annotationFlowLogic.ts'
+import { isAllowedProviderUrl } from '../src/shared/urlSafety.ts'
 import {
   buildCustomSystemPrompt,
   buildCustomUserMessage,
@@ -247,7 +248,7 @@ test('语言解析与英文提示词', () => {
     hasContext: true,
     locale: 'en-US'
   })
-  assert.match(askSystem, /answer the user's question/i)
+  assert.match(askSystem, /question is the main task/i)
   assert.match(askSystem, /reference material/i)
 })
 
@@ -285,7 +286,7 @@ test('追问会带上之前的问答，便于理解“第二点”等指代', ()
 
 test('提问模式先回答问题，不把选中文字当成注解对象', () => {
   const system = buildSystemPrompt({ mode: 'ask', annotatePrompt: 'x', hasContext: true })
-  assert.match(system, /首要任务是直接回答用户的问题/)
+  assert.match(system, /当前问题才是主角/)
   assert.match(system, /不要反过来只解释选中文字/)
   assert.doesNotMatch(system, /选中的文字是主角/)
 
@@ -299,10 +300,10 @@ test('提问模式先回答问题，不把选中文字当成注解对象', () =>
   assert.match(message, /【可参考的选中文字】/)
   assert.doesNotMatch(message, /必须先解释的选中文字/)
   assert.ok(
-    message.indexOf('【用户当前的问题】') > message.indexOf('【可参考的选中文字】'),
-    '当前问题应排在参考资料之后'
+    message.indexOf('【用户当前的问题】') < message.indexOf('【可参考的选中文字】'),
+    '当前问题应排在参考资料之前'
   )
-  assert.match(message, /请直接回答【用户当前的问题】/)
+  assert.match(message, /直接回答当前问题/)
 })
 
 test('注解提示词带安全前缀，并明确只解释选中文字', () => {
@@ -339,10 +340,7 @@ test('点注解按钮但选中的是问题时，先回答再解释', () => {
   })
   assert.match(message, /【用户提出的问题】/)
   assert.doesNotMatch(message, /必须先解释的选中文字/)
-  assert.match(message, /第一句直接给答案/)
-  assert.match(message, /\*\*回答\*\*/)
-  assert.match(message, /\*\*解释\*\*/)
-  assert.ok(message.indexOf('**回答**') < message.indexOf('**解释**'))
+  assert.doesNotMatch(message, /\*\*回答\*\*/)
   assert.ok(
     message.indexOf('【问题所在文章片段') < message.indexOf('【用户提出的问题】'),
     '问题应放在参考片段之后'
@@ -370,8 +368,8 @@ test('长段落按段落注解，不套用词义三段式', () => {  const parag
     text: paragraph,
     contextChars: 300
   })
-  assert.match(message, /\*\*概括\*\*/)
-  assert.match(message, /\*\*补充\*\*/)
+  assert.doesNotMatch(message, /\*\*概括\*\*/)
+  assert.doesNotMatch(message, /\*\*补充\*\*/)
   assert.doesNotMatch(message, /\*\*词义\*\*/)
 })
 
@@ -384,11 +382,8 @@ test('上下文注解把选中文字放在文章片段之前，避免模型转�
   })
   assert.ok(message.indexOf('【必须先解释的选中文字】') < message.indexOf('【文章片段'))
   assert.match(message, /【选中开始】\ninit\(\)\n【选中结束】/)
-  assert.match(message, /选中的是一个词或短语/)
-  assert.match(message, /\*\*词义\*\*/)
-  assert.match(message, /\*\*在当前语境\*\*/)
-  assert.match(message, /\*\*作用\*\*/)
-  assert.match(message, /不要把整行\/整段代码当成选中内容/)
+  assert.doesNotMatch(message, /选中的是一个词或短语/)
+  assert.doesNotMatch(message, /\*\*词义\*\*/)
 })
 
 test('增强模式使用六段式深解，并在用户消息里突破字数上限', () => {
@@ -432,6 +427,38 @@ test('增强模式使用六段式深解，并在用户消息里突破字数上�
   })
   assert.match(askDeep, /用户的问题是主角/)
   assert.match(askDeep, /边界与例外/)
+
+  const followUp = buildSystemPrompt({
+    mode: 'ask',
+    annotatePrompt: 'x',
+    hasContext: true,
+    depth: 'deep',
+    followUp: true
+  })
+  assert.match(followUp, /直接回答当前问题/)
+  assert.doesNotMatch(followUp, /边界与例外/)
+  assert.doesNotMatch(followUp, /\*\*结论\*\*/)
+  assert.doesNotMatch(followUp, /词义 → 在当前语境 → 作用/)
+
+  const followUpMessage = buildUserMessage({
+    mode: 'ask',
+    text: 'init()',
+    question: '那第二点呢',
+    contextChars: 300,
+    depth: 'deep',
+    followUp: true
+  })
+  assert.doesNotMatch(followUpMessage, /本次为增强模式/)
+  assert.doesNotMatch(followUpMessage, /先给出结论，再说明依据/)
+  const normalMessage = buildUserMessage({
+    mode: 'ask',
+    text: 'init()',
+    question: '那第二点呢',
+    contextChars: 300,
+    depth: 'deep'
+  })
+  assert.match(normalMessage, /本次为增强模式/)
+  assert.doesNotMatch(normalMessage, /先给出结论，再说明依据/)
 })
 
 test('编程模式自定义提示词不叠加内置结构', () => {
@@ -456,7 +483,9 @@ test('编程模式自定义提示词不叠加内置结构', () => {
     question: '它是什么？'
   })
   assert.match(ask, /【用户当前的问题】/)
-  assert.match(ask, /请严格按照系统提示词回答/)
+  assert.match(ask, /以这个问题为中心直接回答/)
+  assert.ok(ask.indexOf('【用户当前的问题】') < ask.indexOf('【可参考的选中文字】'))
+  assert.doesNotMatch(ask, /先给出结论，再说明依据/)
 })
 
 test('内置编程提示词要求证据、修改步骤和验证方法', () => {
@@ -515,11 +544,19 @@ test('普通编程提问按需读取项目上下文', () => {
   assert.equal(shouldLoadProjectContext('参考项目里怎么实现 returnBook', 'returnBook'), true)
   assert.equal(shouldLoadProjectContext('AuthController.java:37 为什么错', ''), true)
   assert.equal(shouldLoadProjectContext('解释一下', 'private void register() {', 1), true)
-  assert.equal(shouldLoadProjectContext('这个变量为什么是 null', 'user'), true)
+  assert.equal(shouldLoadProjectContext('这个变量为什么是 null', 'user'), false)
   assert.equal(shouldLoadProjectContext('', 'at com.example.Demo.run(Demo.java:12)'), true)
-  assert.equal(shouldLoadProjectContext('', `public class Huge {\n${'  int value;\n'.repeat(80)}}`), true)
+  assert.equal(shouldLoadProjectContext('', `public class Huge {\n${'  int value;\n'.repeat(80)}}`), false)
   assert.equal(shouldLoadProjectContext('第二点呢', 'user'), false)
-  assert.equal(shouldLoadProjectContext('这段代码整体怎么设计比较好', 'user'), true)
+  assert.equal(shouldLoadProjectContext('这段代码整体怎么设计比较好', 'user'), false)
+  assert.equal(shouldLoadProjectContext('', 'userService.findById(id)'), false)
+  assert.equal(shouldLoadProjectContext('', '@Autowired'), false)
+  assert.equal(shouldLoadProjectContext('', '注意力机制'), false)
+  assert.equal(shouldLoadProjectContext('这行为什么报红', 'int x;'), true)
+  assert.equal(shouldLoadProjectContext('版本对不上', 'spring'), true)
+  assert.equal(shouldLoadProjectContext('能跑起来吗', 'main()'), true)
+  assert.equal(shouldLoadProjectContext('帮我看看这段', 'code'), true)
+  assert.equal(shouldLoadProjectContext('difference between A and B', 'A'), false)
 })
 
 test('收藏快照保留全部轮次', () => {
@@ -553,6 +590,17 @@ test('项目块放在用户消息前面', () => {
   assert.equal(withProjectBlock('', '用户问题'), '用户问题')
 })
 
+test('云端服务地址只允许 HTTPS 或本机 HTTP', () => {
+  assert.equal(isAllowedProviderUrl('https://api.example.com/v1'), true)
+  assert.equal(isAllowedProviderUrl('http://127.0.0.1:11434'), true)
+  assert.equal(isAllowedProviderUrl('http://localhost:1234/v1'), true)
+  assert.equal(isAllowedProviderUrl('http://192.168.1.8:8080'), true)
+  assert.equal(isAllowedProviderUrl('http://api.example.com/v1'), false)
+  assert.equal(isAllowedProviderUrl('http://127.0.0.1.evil.com'), false)
+  assert.equal(isAllowedProviderUrl('https://user:pass@api.example.com'), false)
+  assert.equal(isAllowedProviderUrl('ftp://api.example.com'), false)
+})
+
 test('只允许本地应用页面导航与发送 IPC', () => {
   const appFile = 'file:///C:/app/out/renderer/index.html'
   assert.equal(isTrustedRendererUrl(`${appFile}#panel`, appFile), true)
@@ -566,6 +614,18 @@ test('只允许本地应用页面导航与发送 IPC', () => {
   assert.equal(
     isTrustedRendererUrl('http://localhost:5173.evil.example/', appFile, 'http://localhost:5173'),
     false
+  )
+  assert.equal(
+    isTrustedRendererUrl('http://localhost:5173@evil.example/', appFile, 'http://localhost:5173'),
+    false
+  )
+  assert.equal(
+    isTrustedRendererUrl('http://localhost:51730/', appFile, 'http://localhost:5173'),
+    false
+  )
+  assert.equal(
+    isTrustedRendererUrl('http://localhost:5173/panel/index.html', appFile, 'http://localhost:5173/'),
+    true
   )
 })
 

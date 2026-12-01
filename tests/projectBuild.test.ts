@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict'
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import test from 'node:test'
-import { decodeProjectBuildOutput, detectProjectBuild, runProjectBuild } from '../src/main/projectBuild.ts'
+import {
+  decodeProjectBuildOutput,
+  detectProjectBuild,
+  resolveBuildCommand,
+  runProjectBuild
+} from '../src/main/projectBuild.ts'
 
 function tempDir(): string {
   return mkdtempSync(join(tmpdir(), 'zhujie-build-test-'))
@@ -38,11 +43,15 @@ test('构建识别：优先 Maven/Gradle wrapper，其次系统命令', () => {
     writeFileSync(join(systemGradle, 'build.gradle'), '', 'utf8')
 
     assert.equal(detectProjectBuild(maven)?.command, 'mvnw.cmd')
+    assert.equal(detectProjectBuild(maven)?.wrapper, true)
     assert.deepEqual(detectProjectBuild(maven)?.args, ['-DskipTests', '-Dfile.encoding=UTF-8', 'test-compile'])
     assert.equal(detectProjectBuild(gradle)?.command, 'gradlew.bat')
+    assert.equal(detectProjectBuild(gradle)?.wrapper, true)
     assert.deepEqual(detectProjectBuild(gradle)?.args, ['-Dfile.encoding=UTF-8', 'classes', 'testClasses'])
     assert.equal(detectProjectBuild(systemMaven)?.command, 'mvn')
+    assert.equal(detectProjectBuild(systemMaven)?.wrapper, false)
     assert.equal(detectProjectBuild(systemGradle)?.command, 'gradle')
+    assert.equal(detectProjectBuild(systemGradle)?.wrapper, false)
     assert.equal(detectProjectBuild(plain), null)
     assert.equal(detectProjectBuild(''), null)
   } finally {
@@ -71,7 +80,7 @@ test('编译失败保留完整 stdout/stderr 和退出码', async () => {
       'echo [ERROR] C:\\repo\\src\\BookService.java:42:5 missing symbol\r\necho second diagnostic line',
       "printf '[ERROR] /repo/src/BookService.java:42:5 missing symbol\\nsecond diagnostic line\\n'"
     )
-    const result = await runProjectBuild(root)
+    const result = await runProjectBuild(root, { confirmWrapper: () => true })
     assert.equal(result.kind, 'maven')
     assert.equal(result.ran, true)
     assert.equal(result.success, false)
@@ -81,5 +90,121 @@ test('编译失败保留完整 stdout/stderr 和退出码', async () => {
     assert.match(result.error ?? '', /退出码：1/)
   } finally {
     rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('项目 wrapper 未确认时不执行', async () => {
+  const root = tempDir()
+  try {
+    writeFakeMavenWrapper(root, 'echo SHOULD_NOT_RUN', "printf 'SHOULD_NOT_RUN\\n'")
+    let asked = ''
+    const result = await runProjectBuild(root, {
+      confirmWrapper: (command) => {
+        asked = command
+        return false
+      }
+    })
+    assert.equal(asked, join(root, process.platform === 'win32' ? 'mvnw.cmd' : 'mvnw'))
+    assert.equal(result.ran, false)
+    assert.equal(result.success, false)
+    assert.match(result.output, /已取消/)
+    assert.doesNotMatch(result.output, /SHOULD_NOT_RUN/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('编译中途取消会停止进程且不会输出后续结果', async () => {
+  const root = tempDir()
+  try {
+    writeFakeMavenWrapper(
+      root,
+      'ping -n 6 127.0.0.1 >nul\r\necho LATE_MARKER',
+      'sleep 5\necho LATE_MARKER'
+    )
+    const controller = new AbortController()
+    const started = Date.now()
+    const pending = runProjectBuild(root, {
+      confirmWrapper: () => true,
+      signal: controller.signal
+    })
+    setTimeout(() => controller.abort(), 500)
+    const result = await pending
+    assert.equal(result.ran, true)
+    assert.equal(result.success, false)
+    assert.match(result.error ?? '', /已取消/)
+    assert.doesNotMatch(result.output, /LATE_MARKER/)
+    assert.ok(Date.now() - started < 5000)
+  } finally {
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
+  }
+})
+
+test('系统 mvn 项目也要先确认，取消时不执行', async () => {
+  const base = tempDir()
+  const oldPath = process.env.PATH
+  try {
+    const pathDir = join(base, 'bin')
+    const project = join(base, 'project')
+    mkdirSync(pathDir)
+    mkdirSync(project)
+    writeFileSync(join(project, 'pom.xml'), '<project/>', 'utf8')
+    writeFileSync(
+      join(pathDir, process.platform === 'win32' ? 'mvn.cmd' : 'mvn'),
+      process.platform === 'win32' ? '@echo off\r\necho RAN > marker.txt\r\n' : '#!/bin/sh\necho RAN > marker.txt\n',
+      'utf8'
+    )
+    if (process.platform !== 'win32') chmodSync(join(pathDir, 'mvn'), 0o755)
+    process.env.PATH = `${pathDir}${delimiter}${oldPath ?? ''}`
+    let asked = false
+    const canceled = await runProjectBuild(project, {
+      confirmBuild: (_command, _cwd, wrapper) => {
+        asked = true
+        assert.equal(wrapper, false)
+        return false
+      }
+    })
+    assert.equal(asked, true)
+    assert.equal(canceled.ran, false)
+    assert.equal(existsSync(join(project, 'marker.txt')), false)
+
+    const allowed = await runProjectBuild(project, { confirmBuild: () => true })
+    assert.equal(allowed.ran, true)
+    assert.equal(allowed.success, true)
+    assert.equal(existsSync(join(project, 'marker.txt')), true)
+  } finally {
+    process.env.PATH = oldPath
+    rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  }
+})
+
+test('系统 mvn/gradle 只在 PATH 里解析，项目内的同名脚本不会被当成编译器', () => {
+  const base = tempDir()
+  try {
+    const pathDir = join(base, 'path-bin')
+    const project = join(base, 'project')
+    mkdirSync(pathDir)
+    mkdirSync(project)
+    writeFileSync(join(project, 'pom.xml'), '<project/>', 'utf8')
+    writeFileSync(join(project, 'mvn.cmd'), '@echo hacked\r\n', 'utf8')
+    const env = { PATH: pathDir }
+    assert.match(resolveBuildCommand('mvn', project, env).error ?? '', /没有在 PATH 中找到 mvn/)
+    const realMvn = join(pathDir, process.platform === 'win32' ? 'mvn.cmd' : 'mvn')
+    writeFileSync(realMvn, '@echo off\r\n', 'utf8')
+    assert.equal(resolveBuildCommand('mvn', project, env).command, realMvn)
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('wrapper 使用项目内的绝对路径，不按 PATH 解析', () => {
+  const base = tempDir()
+  try {
+    writeFileSync(join(base, 'mvnw.cmd'), '@echo off\r\n', 'utf8')
+    assert.equal(resolveBuildCommand('mvnw.cmd', base).command, join(base, 'mvnw.cmd'))
+    assert.equal(resolveBuildCommand('gradlew', base).command, join(base, 'gradlew'))
+  } finally {
+    rmSync(base, { recursive: true, force: true })
   }
 })

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { buildProjectContext, extractErrorReferences } from '../src/main/projectContext.ts'
+import { buildProjectContext, extractErrorReferences, redactSecrets } from '../src/main/projectContext.ts'
 
 function makeProject(root: string, opts: { extra?: boolean; yml: string }): string {
   mkdirSync(join(root, 'src', 'main', 'java'), { recursive: true })
@@ -232,6 +232,38 @@ test('项目上下文：填过的路径不存在时报错，不悄悄换成别�
   } finally {
     rmSync(base, { recursive: true, force: true })
   }
+})
+
+test('项目上下文会隐藏配置里的密码和令牌', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'zhujie-proj-test-'))
+  try {
+    const current = makeProject(join(base, 'current'), {
+      yml: 'spring:\n  datasource:\n    password: SUPER_SECRET_PASSWORD\n    api-key: TOKEN_VALUE\n'
+    })
+    const { text } = await buildProjectContext({
+      currentPath: current,
+      include: [],
+      mode: 'retrieve',
+      question: '配置对吗',
+      selection: ''
+    })
+    assert.doesNotMatch(text, /SUPER_SECRET_PASSWORD/)
+    assert.doesNotMatch(text, /TOKEN_VALUE/)
+    assert.match(text, /\[已隐藏\]/)
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('脱敏只隐藏密钥值，不破坏 null 或环境变量调用', () => {
+  assert.equal(redactSecrets('this.token = null'), 'this.token = null')
+  assert.equal(
+    redactSecrets('String apiKey = System.getenv("API_KEY");'),
+    'String apiKey = System.getenv("API_KEY");'
+  )
+  assert.match(redactSecrets('password: "hunter2"'), /password: "\[已隐藏\]"/)
+  assert.match(redactSecrets('token = sk-1234567890abcdef'), /token = \[已隐藏\]/)
+  assert.match(redactSecrets('password: SUPER_SECRET_PASSWORD'), /password: \[已隐藏\]/)
 })
 
 test('当前项目路径指向文件时明确报错', async () => {

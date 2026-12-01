@@ -10,10 +10,17 @@
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "test": "node --test tests/core.test.ts tests/ai.test.ts tests/selection.test.ts tests/updates.e2e.test.ts tests/history.test.ts tests/settings.test.ts tests/compress.test.ts tests/ideContext.test.ts tests/projectContext.test.ts tests/projectBuild.test.ts tests/annotationRequest.test.ts tests/rendererLogic.test.ts tests/storeErrors.test.ts",
-    "test:coverage": "c8 --reporter=text --reporter=html --include=src/shared/**/*.ts --include=src/renderer/src/logic/**/*.ts --check-coverage --lines=80 --functions=80 --branches=80 --statements=80 npm test",
+    "pretest": "node scripts/assert-tests-exist.cjs",
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "test:coverage": "c8 --reporter=text --reporter=html --include=src/shared/**/*.ts --include=src/renderer/src/logic/**/*.ts --include=src/main/jsonStore.ts --include=src/main/logger.ts --include=src/main/panelState.ts --include=src/main/favoriteFlow.ts --include=src/main/panelCommands.ts --include=src/main/ipcData.ts --include=src/main/ipcProviders.ts --include=src/main/modelOptions.ts --include=src/main/annotationPipeline.ts --include=src/main/panelSession.ts --include=src/main/ipcPayloads.ts --include=src/main/projectFlowLogic.ts --include=src/main/answerCache.ts --check-coverage --lines=80 --functions=80 --branches=80 --statements=80 npm test",
+    "test:coverage:main": "node scripts/coverage-truth.cjs",
     "selftest": "electron-vite build && electron . --selftest",
-    "dist": "electron-vite build && electron-builder --win --x64"
+    "dist": "electron-vite build && electron-builder --win --x64",
+    "test:integration": "node scripts/run-integration.cjs",
+    "test:isolation": "node scripts/run-tests-isolation.cjs",
+    "test:shared": "node tools/sync-model-data.js",
+    "test:web": "node tools/check-web-rules.js",
+    "test:coverage:integration": "node scripts/integration-coverage.cjs"
   },
   "dependencies": {
     "dompurify": "^3.2.4",

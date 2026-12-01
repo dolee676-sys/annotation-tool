@@ -10,6 +10,7 @@ interface FakeHook extends SelectionHookInstance {
   handlers: Map<string, (payload: never) => void>
   startResult: boolean
   startError?: string
+  starts: number
   stopped: boolean
 }
 
@@ -17,11 +18,13 @@ function createFakeHook(): FakeHook {
   const fake: FakeHook = {
     handlers: new Map(),
     startResult: true,
+    starts: 0,
     stopped: false,
     on(event: string, cb: (payload: never) => void) {
       fake.handlers.set(event, cb)
     },
     start() {
+      fake.starts += 1
       if (fake.startError) {
         fake.handlers.get('error')?.(new Error(fake.startError) as never)
       }
@@ -96,4 +99,56 @@ test('停止取词服务后状态与运行判断一致', () => {
   assert.equal(service.status, 'stopped')
   assert.equal(service.isRunning(), false)
   assert.equal(hook.stopped, true)
+})
+
+test('拖拽后长时间读不到选区会静默重启取词服务', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 })
+  const hook = createFakeHook()
+  const { service } = createService(hook)
+  service.start()
+
+  hook.handlers.get('mouse-down')?.({ x: 100, y: 100, button: 0 } as never)
+  hook.handlers.get('mouse-up')?.({ x: 180, y: 100, button: 0 } as never)
+  t.mock.timers.tick(4999)
+  assert.equal(hook.starts, 1)
+  t.mock.timers.tick(1)
+  assert.equal(hook.starts, 2)
+  assert.equal(service.status, 'running')
+})
+
+test('正常选区会取消超时恢复，单击不会误重启', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 })
+  const hook = createFakeHook()
+  const { service } = createService(hook)
+  service.start()
+
+  hook.handlers.get('mouse-down')?.({ x: 100, y: 100, button: 0 } as never)
+  hook.handlers.get('mouse-up')?.({ x: 100, y: 100, button: 0 } as never)
+  t.mock.timers.tick(10000)
+  assert.equal(hook.starts, 1)
+
+  hook.handlers.get('mouse-down')?.({ x: 100, y: 100, button: 0 } as never)
+  hook.handlers.get('mouse-up')?.({ x: 180, y: 100, button: 0 } as never)
+  t.mock.timers.tick(1000)
+  hook.handlers.get('text-selection')?.({ text: '选中文字' } as never)
+  t.mock.timers.tick(10000)
+  assert.equal(hook.starts, 1)
+})
+
+test('运行中报错会自动恢复，启动失败不会被定时器反复重启', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 })
+  const hook = createFakeHook()
+  const { service } = createService(hook)
+  service.start()
+  hook.handlers.get('error')?.(new Error('运行时异常') as never)
+  assert.equal(service.status, 'error')
+  t.mock.timers.tick(3000)
+  assert.equal(hook.starts, 2)
+  assert.equal(service.status, 'running')
+
+  hook.startResult = false
+  service.stop()
+  assert.equal(service.start(), false)
+  t.mock.timers.tick(20000)
+  assert.equal(hook.starts, 3)
 })

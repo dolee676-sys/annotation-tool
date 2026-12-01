@@ -120,7 +120,7 @@ test('流式请求保留增强编程档的上下文与超时参数', async () =>
   assert.equal(calls[0].timeoutMs, 300_000)
 })
 
-test('空回答或长度截断会清空残片并重试', async () => {
+test('长度截断会从断点续写，不整段重画也不重复计费', async () => {
   const calls: ChatOptions[] = []
   const replaced: string[] = []
   const fake = (async (options: ChatOptions) => {
@@ -129,16 +129,20 @@ test('空回答或长度截断会清空残片并重试', async () => {
       options.onDelta?.('残片')
       throw new Error('finish_reason=length')
     }
-    return result
+    return { ...result, text: '补全' }
   }) as typeof import('../src/main/ai.ts').chat
 
-  await streamAnswerWithRetry(
+  const merged = await streamAnswerWithRetry(
     { ...streamInput(), onReplace: (text) => replaced.push(text) },
     fake
   )
   assert.equal(calls.length, 2)
-  assert.deepEqual(replaced, [''])
-  assert.match(calls[1].user, /请直接输出最终回答/)
+  assert.deepEqual(replaced, [])
+  assert.match(calls[1].user, /【已输出部分】/)
+  assert.match(calls[1].user, /残片/)
+  assert.match(calls[1].user, /从断点继续/)
+  assert.equal(merged.text, '残片补全')
+  assert.ok(merged.totalTokens > result.totalTokens)
   assert.equal(calls[1].timeoutMs, 300_000)
 })
 
@@ -209,6 +213,38 @@ test('成功结果按顺序写历史、用量并通知面板', () => {
 
   notifyPanelDone({ result, ...saved }, deps)
   assert.deepEqual(events.slice(-3), ['panel:done', 'usage:changed', 'selftest-done'])
+})
+
+test('设置窗口通知失败时保存结果不抛错', () => {
+  const events: string[] = []
+  const deps = persistence(events)
+  deps.windows = {
+    settings: {
+      isDestroyed: () => false,
+      webContents: {
+        send: () => {
+          throw new Error('Object has been destroyed')
+        }
+      }
+    }
+  } as unknown as WindowManager
+  const state = requestState()
+  const saved = persistSuccessfulResult(
+    {
+      state,
+      options: { system: 'system', user: 'user', historyMode: 'ask', followUp: false },
+      provider,
+      settings: { ...createDefaultSettingsView(), promptStandardVersion: 2, providers: [] },
+      result,
+      startedAt: Date.now() - 10,
+      depth: 'standard',
+      domain: 'general'
+    },
+    deps
+  )
+  assert.equal(saved.cost, 0)
+  assert.equal(state.turns.length, 1)
+  assert.deepEqual(events, ['usage:true', 'history'])
 })
 
 test('失败结果只写失败用量并通知用量更新', () => {

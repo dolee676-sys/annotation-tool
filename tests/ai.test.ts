@@ -151,3 +151,39 @@ test('模型列表接口能解析 OpenAI 与 Ollama 两种返回', async () => {
     }
   )
 })
+
+test('OpenAI 返回代理拦截页时保留原始片段', async () => {
+  await withServer(
+    (req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/html' })
+      res.end('<html><body>blocked by proxy</body></html>')
+    },
+    async (port) => {
+      await assert.rejects(chat(options(port, 'openai')), (error: unknown) => {
+        return (
+          error instanceof Error &&
+          /无法解析/.test(error.message) &&
+          /blocked by proxy/.test(error.message)
+        )
+      })
+    }
+  )
+})
+
+test('Ollama 返回非 NDJSON 时保留原始片段', async () => {
+  await withServer(
+    (req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/plain' })
+      res.end('gateway timeout\n')
+    },
+    async (port) => {
+      await assert.rejects(chat(options(port, 'ollama')), (error: unknown) => {
+        return (
+          error instanceof Error &&
+          /无法解析/.test(error.message) &&
+          /gateway timeout/.test(error.message)
+        )
+      })
+    }
+  )
+})
