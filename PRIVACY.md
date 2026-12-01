@@ -1,7 +1,7 @@
 # Privacy Policy
 
 **Project:** Zhujie Annotation (注解)  
-**Last updated:** 2026-11-06
+**Last updated:** 2026-11-29
 
 Zhujie Annotation is a local-first Windows desktop application for explaining selected text and answering questions about it.
 
@@ -10,8 +10,9 @@ Zhujie Annotation is a local-first Windows desktop application for explaining se
 The app stores the following data locally in its user data folder (`%APPDATA%\zhujie` by default):
 
 - settings and model/provider configuration
-- API keys, encrypted with Windows `safeStorage` when available
+- API keys, encrypted with Windows `safeStorage`; if secure storage is unavailable, the app refuses to save the key instead of storing it in plain text
 - history, follow-up conversations, favorites, usage records, and compressed summaries
+- local error logs (`logs/main.log`) used for troubleshooting; they are never uploaded by the app
 
 History and summaries are plain-text files and are not additionally encrypted. If several people use the same Windows account, protect the user data folder accordingly.
 
@@ -21,7 +22,8 @@ The project does not operate a developer account system, telemetry, analytics, c
 
 - **Local mode:** the app connects only to a local model endpoint such as Ollama or LM Studio (`localhost` / `127.0.0.1`). Selected text does not leave the computer.
 - **Cloud mode:** selected text, the surrounding context, and questions are sent to the model provider configured by the user, using the user's own API key. That provider's privacy policy and terms apply.
-- **Update checks:** the app may request GitHub Releases to check for updates. Selected text and questions are not included. Downloaded update packages are verified with SHA-256.
+- **Programming mode:** when a question needs project evidence (errors, file paths, call relationships, implementation changes, or reference-project comparison), the current project's source files, configuration, dependency manifests, and compiler output may be sent to the configured model provider. Simple concept questions do not scan the project. Full diagnosis sends project material after an explicit confirmation. The app attempts to redact passwords, tokens, API keys, and private-key blocks, but redaction is best-effort and cannot guarantee that every secret is detected.
+- **Update checks:** the app may request GitHub Releases to check for updates. Selected text and questions are not included. Downloaded update packages are verified with SHA-256, but the update channel is not cryptographically signed by the project at this time.
 
 ## Data removal
 

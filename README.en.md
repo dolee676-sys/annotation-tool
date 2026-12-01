@@ -101,7 +101,7 @@ The app starts in **Local only** mode. If you do not have Ollama / LM Studio ins
 - Cross-app selection chip with **Annotate** and **Ask** actions.
 - Context-aware answers, including OneNote document-text fallback.
 - Separate word / question / paragraph answer standards.
-- Multi-turn follow-ups; the last 4 turns are kept in context.
+- Multi-turn follow-ups; the last 4 turns are kept in context. Follow-ups are answered directly without the word-template or deep-mode section headings.
 - History grouped by conversation, favorites, and token/cost statistics.
 - Local and cloud providers; per-model cost multipliers; bring your own key.
 - Optional programming mode that binds the current project and a finished reference project, reads real source and compiler output, and compares missing or different implementations.
@@ -158,7 +158,7 @@ Conversations and records:
 ## Code signing and privacy
 
 - **Code signing:** Windows releases are applying to the [SignPath Foundation](https://signpath.org/) open-source signing program. The certificate is issued to SignPath Foundation, not to the maintainer; builds remain unsigned until the application is approved. See [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).
-- **Privacy:** the project has no developer account, telemetry, analytics, or cloud sync. Local mode does not send text off the device; cloud mode sends selected text, context, and questions only to the model provider you choose. See [PRIVACY.md](PRIVACY.md).
+- **Privacy:** the project has no developer account, telemetry, analytics, or cloud sync. Local mode does not send text off the device; cloud mode sends selected text, context, and questions only to the model provider you choose. Programming mode may send relevant source, configuration, dependency manifests, and compiler output when project evidence or full diagnosis is needed; full diagnosis asks for confirmation first and attempts to redact passwords, tokens, and private keys. Error logs are written only to `logs/main.log` in the local user data folder and are never uploaded. See [PRIVACY.md](PRIVACY.md).
 
 ## Build from source
 
