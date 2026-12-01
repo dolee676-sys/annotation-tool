@@ -15,13 +15,30 @@ const ANSWER = `### 一句话
 
 export interface MockServer {
   port: number
+  requests: Array<{ at: number; body: unknown }>
+  delayMs: number
   close: () => void
 }
 
 export function startMockServer(): Promise<MockServer> {
   return new Promise((resolve, reject) => {
+    const mock: MockServer = { port: 0, requests: [], delayMs: 0, close: () => {} }
     const server: Server = createServer((req, res) => {
       const url = req.url || ''
+      const chunks: Buffer[] = []
+      req.on('data', (chunk: Buffer) => chunks.push(chunk))
+      req.on('end', () => {
+        if (req.method === 'POST' && url.startsWith('/v1/chat/completions')) {
+          try {
+            mock.requests.push({
+              at: Date.now(),
+              body: JSON.parse(Buffer.concat(chunks).toString('utf8'))
+            })
+          } catch {
+            mock.requests.push({ at: Date.now(), body: null })
+          }
+        }
+      })
       if (req.method === 'GET' && url.startsWith('/v1/models')) {
         res.writeHead(200, { 'Content-Type': 'application/json' })
         res.end(JSON.stringify({ data: [{ id: 'mock-annotator' }, { id: 'mock-annotator-2' }] }))
@@ -59,37 +76,42 @@ export function startMockServer(): Promise<MockServer> {
         req.on('end', () => {
           const answer = ANSWER
           const finishReason = 'stop'
-          res.writeHead(200, {
-            'Content-Type': 'text/event-stream',
-            'Cache-Control': 'no-cache',
-            Connection: 'keep-alive'
-          })
-          const pieces = answer.match(/[\s\S]{1,18}/g) ?? [answer]
-          let index = 0
-          const timer = setInterval(() => {
-            if (index < pieces.length) {
-              const chunk = {
-                choices: [{ delta: { content: pieces[index] }, index: 0 }]
+          const delay = mock.delayMs
+          const start = (): void => {
+            res.writeHead(200, {
+              'Content-Type': 'text/event-stream',
+              'Cache-Control': 'no-cache',
+              Connection: 'keep-alive'
+            })
+            const pieces = answer.match(/[\s\S]{1,18}/g) ?? [answer]
+            let index = 0
+            const timer = setInterval(() => {
+              if (index < pieces.length) {
+                const chunk = {
+                  choices: [{ delta: { content: pieces[index] }, index: 0 }]
+                }
+                res.write(`data: ${JSON.stringify(chunk)}\n\n`)
+                index += 1
+                return
               }
-              res.write(`data: ${JSON.stringify(chunk)}\n\n`)
-              index += 1
-              return
-            }
-            clearInterval(timer)
-            res.write(
-              `data: ${JSON.stringify({
-                choices: [{ delta: {}, finish_reason: finishReason }]
-              })}\n\n`
-            )
-            res.write(
-              `data: ${JSON.stringify({
-                choices: [],
-                usage: { prompt_tokens: 186, completion_tokens: 214, total_tokens: 400 }
-              })}\n\n`
-            )
-            res.write('data: [DONE]\n\n')
-            res.end()
-          }, 12)
+              clearInterval(timer)
+              res.write(
+                `data: ${JSON.stringify({
+                  choices: [{ delta: {}, finish_reason: finishReason }]
+                })}\n\n`
+              )
+              res.write(
+                `data: ${JSON.stringify({
+                  choices: [],
+                  usage: { prompt_tokens: 186, completion_tokens: 214, total_tokens: 400 }
+                })}\n\n`
+              )
+              res.write('data: [DONE]\n\n')
+              res.end()
+            }, 12)
+          }
+          if (delay > 0) setTimeout(start, delay)
+          else start()
         })
         return
       }
@@ -101,10 +123,9 @@ export function startMockServer(): Promise<MockServer> {
     server.on('error', reject)
     server.listen(0, '127.0.0.1', () => {
       const address = server.address() as AddressInfo
-      resolve({
-        port: address.port,
-        close: () => server.close()
-      })
+      mock.port = address.port
+      mock.close = () => server.close()
+      resolve(mock)
     })
   })
 }

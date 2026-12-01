@@ -1,9 +1,9 @@
-import { chat, isLocalBaseUrl, type ChatResult } from './ai.ts'
-import type { StoredProvider, StoredSettings } from './settings'
-import type { HistoryStore } from './history'
-import type { UsageStore } from './usage'
-import type { WindowManager } from './windows'
-import type { AnswerDepth, DomainMode, PanelMode } from '../shared/types'
+import { chat, estimateTokens, isLocalBaseUrl, type ChatResult } from './ai.ts'
+import type { StoredProvider, StoredSettings } from './settings.ts'
+import type { HistoryStore } from './history.ts'
+import type { UsageStore } from './usage.ts'
+import type { WindowManager } from './windows.ts'
+import type { AnswerDepth, DomainMode, PanelMode } from '../shared/types.ts'
 import { estimateCostCny } from '../shared/pricing.ts'
 import { translate, type Locale } from '../shared/i18n.ts'
 
@@ -82,6 +82,7 @@ export async function streamAnswerWithRetry(
         ? 180_000
         : 120_000
   let firstStreamed = false
+  let streamed = ''
   try {
     return await request({
       provider: input.provider,
@@ -95,6 +96,7 @@ export async function streamAnswerWithRetry(
       timeoutMs,
       onDelta: (chunk) => {
         firstStreamed = true
+        streamed += chunk
         input.onDelta(chunk)
       }
     })
@@ -107,7 +109,31 @@ export async function streamAnswerWithRetry(
       )
     if (!retryable) throw firstError
     if (input.isSelftest) console.log('[selftest] retrying empty/length answer')
-    if (firstStreamed) input.onReplace('')
+    if (firstStreamed) {
+      // 已经流出的内容不重画；让模型从断点续写，避免整段重发、重复计费。
+      const continued = await request({
+        provider: input.provider,
+        apiKey: input.apiKey,
+        model: input.model,
+        system: input.system,
+        user: `${input.user}\n\n【已输出部分】\n${streamed}\n\n${translate(
+          input.locale,
+          '请从断点继续，只输出剩余内容，不要重复已输出部分。'
+        )}`,
+        signal: input.signal,
+        temperature: 0.2,
+        numCtx,
+        timeoutMs: Math.max(timeoutMs, 180_000),
+        onDelta: input.onDelta
+      })
+      const prefixTokens = estimateTokens(streamed)
+      return {
+        ...continued,
+        text: streamed + continued.text,
+        completionTokens: continued.completionTokens + prefixTokens,
+        totalTokens: continued.totalTokens + prefixTokens
+      }
+    }
     return request({
       provider: input.provider,
       apiKey: input.apiKey,
@@ -144,12 +170,13 @@ export function persistSuccessfulResult(
     startedAt: number
     depth: AnswerDepth
     domain: DomainMode
+    costOverride?: number
   },
   deps: PersistenceDeps
 ): { cost: number; latencyMs: number } {
   const { state, options, provider, settings, result, startedAt, depth, domain } = input
   const latencyMs = Date.now() - startedAt
-  const cost = estimateCostCny({
+  const cost = input.costOverride ?? estimateCostCny({
     model: state.model,
     promptTokens: result.promptTokens,
     completionTokens: result.completionTokens,
@@ -205,7 +232,13 @@ export function persistSuccessfulResult(
       cost,
       ok: true
     })
-    deps.windows.settings?.webContents.send('history:changed')
+    // 设置窗口可能正好在此时关闭；通知失败不能把已完成的回答当成模型错误。
+    try {
+      const settingsWindow = deps.windows.settings
+      if (!settingsWindow?.isDestroyed?.()) settingsWindow?.webContents.send('history:changed')
+    } catch {
+      /* 窗口已销毁时忽略 */
+    }
   }
   return { cost, latencyMs }
 }

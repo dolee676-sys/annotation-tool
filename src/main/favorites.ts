@@ -1,6 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { FavoriteRecord } from '../shared/types'
+import type { FavoriteRecord } from '../shared/types.ts'
+import { generateId, writeFileAtomic } from './jsonStore.ts'
+import { logError } from './logger.ts'
 
 const MAX_FAVORITES = 500
 
@@ -24,7 +26,7 @@ export class FavoriteStore {
       if (Array.isArray(parsed)) this.items = parsed as FavoriteRecord[]
       else this.loadError = true
     } catch (error) {
-      console.error('[favorites] 读取失败，使用空列表', error)
+      logError('favorites:load', error)
       this.loadError = true
     }
     if (this.items.length > MAX_FAVORITES) {
@@ -44,7 +46,7 @@ export class FavoriteStore {
   }
 
   newId(): string {
-    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+    return generateId()
   }
 
   add(item: FavoriteRecord): boolean {
@@ -91,12 +93,10 @@ export class FavoriteStore {
 
   private rewrite(): boolean {
     try {
-      const tmp = `${this.file}.tmp`
-      writeFileSync(tmp, JSON.stringify(this.items, null, 2), 'utf8')
-      renameSync(tmp, this.file)
+      writeFileAtomic(this.file, JSON.stringify(this.items, null, 2))
       return true
     } catch (error) {
-      console.error('[favorites] 写入失败，保留内存副本', error)
+      logError('favorites:write', error)
       return false
     }
   }

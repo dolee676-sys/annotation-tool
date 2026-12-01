@@ -1,7 +1,9 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, appendFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { UsageRecord, UsageSummary } from '../shared/types'
+import type { UsageRecord, UsageSummary } from '../shared/types.ts'
 import { summarizeUsage } from './usageSummary.ts'
+import { appendLine, generateId, writeFileAtomic } from './jsonStore.ts'
+import { logError } from './logger.ts'
 
 const MAX_RECORDS = 20000
 const REWRITE_BATCH = 200
@@ -33,7 +35,7 @@ export class UsageStore {
         }
       }
     } catch (error) {
-      console.error('[usage] 读取失败，使用空记录', error)
+      logError('usage:load', error)
       this.loadError = true
     }
     if (this.records.length > MAX_RECORDS) {
@@ -63,26 +65,24 @@ export class UsageStore {
       }
     }
     try {
-      appendFileSync(this.file, `${JSON.stringify(rec)}\n`, 'utf8')
+      appendLine(this.file, JSON.stringify(rec))
     } catch (error) {
-      console.error('[usage] 追加用量失败，保留在内存中', error)
+      logError('usage:append', error)
     }
   }
 
   private rewrite(): boolean {
     try {
-      const tmp = `${this.file}.tmp`
-      writeFileSync(tmp, this.records.map((record) => JSON.stringify(record)).join('\n'), 'utf8')
-      renameSync(tmp, this.file)
+      writeFileAtomic(this.file, this.records.map((record) => JSON.stringify(record)).join('\n'))
       return true
     } catch (error) {
-      console.error('[usage] 写入失败，保留内存副本', error)
+      logError('usage:write', error)
       return false
     }
   }
 
   newId(): string {
-    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+    return generateId()
   }
 
   summary(days = 14): UsageSummary {
@@ -95,7 +95,7 @@ export class UsageStore {
     try {
       writeFileSync(this.file, '', 'utf8')
     } catch (error) {
-      console.error('[usage] 清空文件失败，内存已清空', error)
+      logError('usage:clear', error)
     }
   }
 }

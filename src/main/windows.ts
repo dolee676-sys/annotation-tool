@@ -1,14 +1,17 @@
 import { BrowserWindow, Menu, Tray, app, nativeImage, screen, shell } from 'electron'
-import { translate, type Locale } from '../shared/i18n'
+import { translate, type Locale } from '../shared/i18n.ts'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { isTrustedRendererUrl, rendererFileUrl } from './security'
+import { isTrustedRendererUrl, rendererFileUrl } from './security.ts'
+import { logError } from './logger.ts'
+import { placeChip } from './selectionGeometry.ts'
 
 const preloadPath = (name: 'index' | 'panel' | 'chip'): string =>
   join(__dirname, '../preload', `${name}.js`)
 
 const CHIP_WIDTH = 120
 const CHIP_HEIGHT = 48
+const HIDDEN_SELFTEST = process.env.ZHUJIE_SELFTEST_OFFSCREEN === '1'
 
 const rendererIndex = (): string => join(__dirname, '../renderer/index.html')
 
@@ -83,16 +86,33 @@ export class WindowManager {
   settings: BrowserWindow | null = null
   private tray: Tray | null = null
   private quitting = false
+  private chipReady = false
+  private chipAppearPending = false
+
+  // 为什么不用 TS 参数属性（`constructor(private readonly x: T)`）：
+  // Node 22+ 的 --experimental-strip-types 是「纯擦除」模式，遇到参数属性必须
+  // 生成 `this.x = x` 代码，擦除做不到，会直接抛
+  // `SyntaxError: TypeScript parameter property is not supported in strip-only mode`。
+  // 改成显式字段后，类型擦除即可运行，windows.ts 才能被单元测试加载。
+  private readonly onEnableToggle: (enabled: boolean) => void
+  private readonly isEnabled: () => boolean
+  private readonly getLocale: () => Locale
 
   constructor(
-    private readonly onEnableToggle: (enabled: boolean) => void,
-    private readonly isEnabled: () => boolean,
-    private readonly getLocale: () => Locale
-  ) {}
+    onEnableToggle: (enabled: boolean) => void,
+    isEnabled: () => boolean,
+    getLocale: () => Locale
+  ) {
+    this.onEnableToggle = onEnableToggle
+    this.isEnabled = isEnabled
+    this.getLocale = getLocale
+  }
 
   createChip(): void {
     if (this.chip && !this.chip.isDestroyed()) return
-    this.chip = new BrowserWindow({
+    this.chipReady = false
+    this.chipAppearPending = false
+    const chip = new BrowserWindow({
       width: CHIP_WIDTH,
       height: CHIP_HEIGHT,
       show: false,
@@ -115,13 +135,35 @@ export class WindowManager {
         sandbox: true
       }
     })
-    this.chip.setAlwaysOnTop(true, 'screen-saver')
-    this.chip.setHasShadow(false)
-    this.chip.setMenu(null)
-    hardenWindow(this.chip)
-    loadPage(this.chip, 'chip')
-    this.chip.on('closed', () => {
-      this.chip = null
+    chip.setAlwaysOnTop(true, 'screen-saver')
+    chip.setHasShadow(false)
+    this.chip = chip
+    chip.setMenu(null)
+    hardenWindow(chip)
+    loadPage(chip, 'chip')
+    chip.webContents.on('did-start-loading', () => {
+      if (this.chip === chip) this.chipReady = false
+    })
+    chip.webContents.on('did-finish-load', () => {
+      if (this.chip !== chip) return
+      this.chipReady = true
+      if (this.chipAppearPending) {
+        this.chipAppearPending = false
+        chip.webContents.send('chip:appear')
+      }
+    })
+    chip.webContents.on('render-process-gone', (_event, details) => {
+      if (this.chip !== chip) return
+      this.chipReady = false
+      this.chipAppearPending = chip.isVisible()
+      logError('chip:renderer', new Error(details.reason))
+    })
+    chip.on('closed', () => {
+      if (this.chip === chip) {
+        this.chip = null
+        this.chipReady = false
+        this.chipAppearPending = false
+      }
     })
   }
 
@@ -131,18 +173,21 @@ export class WindowManager {
     if (!chip) return
     const display = screen.getDisplayNearestPoint({ x, y })
     const area = display.workArea
-    const width = CHIP_WIDTH
-    const height = CHIP_HEIGHT
-    const left = Math.min(Math.max(x, area.x + 4), area.x + area.width - width - 4)
-    const top = Math.min(Math.max(y, area.y + 4), area.y + area.height - height - 4)
-    chip.setBounds({ x: Math.round(left), y: Math.round(top), width, height })
+    chip.setBounds(placeChip(x, y, area, CHIP_WIDTH, CHIP_HEIGHT))
     chip.setAlwaysOnTop(true, 'screen-saver')
+    if (this.chipReady) {
+      this.chipAppearPending = false
+      chip.webContents.send('chip:appear')
+    } else {
+      this.chipAppearPending = true
+    }
+    if (HIDDEN_SELFTEST) return
     chip.showInactive()
     chip.moveTop()
-    chip.webContents.send('chip:appear')
   }
 
   hideChip(): void {
+    this.chipAppearPending = false
     if (this.chip && !this.chip.isDestroyed() && this.chip.isVisible()) this.chip.hide()
   }
 
@@ -209,6 +254,7 @@ export class WindowManager {
     loadPage(panel, 'panel')
     panel.once('ready-to-show', () => {
       panel.setAlwaysOnTop(true, 'screen-saver')
+      if (HIDDEN_SELFTEST) return
       if (options.deferFocus) panel.showInactive()
       else {
         panel.show()
@@ -246,8 +292,10 @@ export class WindowManager {
 
   openSettings(): void {
     if (this.settings && !this.settings.isDestroyed()) {
-      this.settings.show()
-      this.settings.focus()
+      if (!HIDDEN_SELFTEST) {
+        this.settings.show()
+        this.settings.focus()
+      }
       return
     }
     this.settings = new BrowserWindow({
@@ -269,6 +317,7 @@ export class WindowManager {
     this.settings.setMenu(null)
     hardenWindow(this.settings)
     this.settings.once('ready-to-show', () => {
+      if (HIDDEN_SELFTEST) return
       this.settings?.show()
       this.settings?.focus()
     })

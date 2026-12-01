@@ -1,6 +1,8 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { HISTORY_LIMIT, type HistoryRecord, type HistorySummary } from '../shared/types.ts'
+import { appendLine, generateId, writeFileAtomic } from './jsonStore.ts'
+import { logError } from './logger.ts'
 
 const MAX_SUMMARIES = 50
 export const HISTORY_REWRITE_BATCH = 25
@@ -44,7 +46,7 @@ export class HistoryStore {
   }
 
   newId(): string {
-    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+    return generateId()
   }
 
   add(record: HistoryRecord): boolean {
@@ -58,10 +60,10 @@ export class HistoryStore {
       }
     }
     try {
-      appendFileSync(this.file, `${JSON.stringify(record)}\n`, 'utf8')
+      appendLine(this.file, JSON.stringify(record))
       return true
     } catch (error) {
-      console.error('[history] 追加记录失败，尝试重写并保留在内存中', error)
+      logError('history:append', error)
       return this.rewriteRecords()
     }
   }
@@ -167,7 +169,7 @@ function readRecords(file: string): { items: HistoryRecord[]; failed: boolean } 
       }
     }
   } catch (error) {
-    console.error('[history] 读取失败，显示空列表', error)
+    logError('history:load', error)
     return { items: [], failed: true }
   }
   return { items: records, failed: false }
@@ -179,19 +181,17 @@ function readSummaries(file: string): { items: HistorySummary[]; failed: boolean
     const parsed = JSON.parse(readFileSync(file, 'utf8')) as unknown
     return { items: Array.isArray(parsed) ? (parsed as HistorySummary[]) : [], failed: false }
   } catch (error) {
-    console.error('[history] 压缩摘要读取失败', error)
+    logError('history:summaries', error)
     return { items: [], failed: true }
   }
 }
 
 function writeAtomic(file: string, content: string): boolean {
   try {
-    const tmp = `${file}.tmp`
-    writeFileSync(tmp, content, 'utf8')
-    renameSync(tmp, file)
+    writeFileAtomic(file, content)
     return true
   } catch (error) {
-    console.error('[history] 写入失败，保留内存副本', error)
+    logError('history:write', error)
     return false
   }
 }

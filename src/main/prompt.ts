@@ -8,7 +8,11 @@ import type { Locale } from '../shared/i18n.ts'
 
 export type SelectionKind = 'word' | 'question' | 'paragraph'
 
-export const ASK_SYSTEM_PROMPT = `你是严谨的阅读助手。用户会选中一段文字并向你提问。你的首要任务是直接回答用户的问题，而不是解释选中的文字。先把问题的答案说清楚，再给必要的依据；如果问题超出资料，可以补充必要的常识并说明。使用 Markdown，简洁清楚，不要重复原文。`
+export const ASK_SYSTEM_PROMPT = `你是严谨的阅读助手。用户会选中一段文字并向你提问。当前问题才是主角：直接回答用户的问题，不要套用词义三段式或固定分节模板，也不要复述原文。需要依据时引用选中的文字或上下文；篇幅随问题本身决定。使用 Markdown，说清楚即可。`
+
+const FOLLOW_UP_ASK_PROMPT = `用户是在追问。直接回答当前问题，不要套用注解模板或分节结构（如「词义 → 语境 → 作用」、结论/依据/概念/边界等固定标题），也不要沿用上一轮回答的标题结构；不要重复上一轮已经说过的内容。需要依据时引用选中的文字或上下文，可以给例子；篇幅随问题本身决定。使用 Markdown，说清楚即可。`
+
+const FOLLOW_UP_ASK_PROMPT_EN = `This is a follow-up question. Answer the current question directly. Do not apply the annotation template or fixed section structures (such as meaning → context → role, or conclusion/evidence/concepts/boundaries), and do not reuse the previous answer's headings. Do not repeat what was already said in the previous turn. Cite the selected text or context when evidence is needed, and give examples when useful. Let the length fit the question. Use Markdown and be clear.`
 
 export const PROGRAMMING_QUICK_SYSTEM_PROMPT = `你是严谨的编程助手。优先依据用户提供的项目资料回答，直接解决当前问题，不要写泛泛的排查清单。
 默认简明作答，通常 150–400 字：先给结论，再补理解或排错所需的关键依据；只有确实报错时才给具体修改和一句验证方法。引用关键资料时带上 \`文件路径:行号\`，不要编造没有读到的文件。
@@ -115,7 +119,7 @@ const BRIEF_ANNOTATE_PREFIX_EN = `[Brief mode] Give the conclusion and at most o
 
 const BRIEF_ASK_PREFIX_EN = `[Brief mode] Answer in the first sentence, then add at most two sentences of key evidence; no background expansion, usually under 120 words.`
 
-const ASK_SYSTEM_PROMPT_EN = `You are a rigorous reading assistant. The user selected a passage and asks a question. Your first task is to answer the user's question, not merely explain the selection. State the answer first, then give the necessary evidence. If the question goes beyond the provided material, you may add common knowledge and say so. Use Markdown and be concise; do not repeat the original passage.`
+const ASK_SYSTEM_PROMPT_EN = `You are a rigorous reading assistant. The user selected a passage and asks a question. The question is the main task: answer it directly. Do not use the word-template or fixed section headings, and do not repeat the original passage. Cite the selected text or context when evidence is needed; let the length fit the question. Use Markdown and be clear.`
 
 const QUESTION_ANNOTATE_PROMPT_EN = `You are a rigorous reading assistant. The selected content is a question. The first sentence must answer it directly; do not restate or rephrase the question. For comparison questions, give the difference first; for yes/no questions, give the conclusion and applicable conditions. Then explain the key terms/concepts in the question. Do not use the "meaning → in this context → role" dictionary template, and do not treat the surrounding code or notes as the answer target. If the question involves a specific framework, language, or configuration behavior, give the key evidence or a minimal example; state uncertainty clearly. Use Markdown and be concise.`
 
@@ -200,11 +204,12 @@ export function buildUserMessage(options: {
   turns?: Array<{ question?: string; answer: string }>
   depth?: AnswerDepth
   locale?: Locale
+  followUp?: boolean
 }): string {
   const locale = options.locale ?? 'zh-CN'
   const base =
     locale === 'en-US' ? buildUserMessageEn(options) : buildUserMessageZh(options)
-  return `${base}${depthUserSuffix(options.depth, options.mode, locale)}`
+  return options.followUp ? base : `${base}${depthUserSuffix(options.depth, options.mode, locale)}`
 }
 
 export function buildCustomSystemPrompt(prompt: string, locale: Locale = 'zh-CN'): string {
@@ -236,7 +241,7 @@ function customUserMessageZh(options: {
     ? `\n\n【文章片段（仅供参考，不要逐句复述）】\n【上下文开始】\n${markSelection(options.text, options.context)}\n【上下文结束】`
     : ''
   if (options.mode === 'ask') {
-    return `【可参考的选中文字】\n【选中开始】\n${options.text}\n【选中结束】${history}${context}\n\n【用户当前的问题】\n${options.question}\n\n请严格按照系统提示词回答【用户当前的问题】。`
+    return `【用户当前的问题】\n${options.question}\n\n请以这个问题为中心直接回答；不要套用固定分节或模板。\n\n【参考资料】\n【可参考的选中文字】\n【选中开始】\n${options.text}\n【选中结束】${history}${context}`
   }
   return `【选中的文字】\n【选中开始】\n${options.text}\n【选中结束】${context}\n\n请严格按照系统提示词处理【选中开始】中的内容。`
 }
@@ -253,7 +258,7 @@ function customUserMessageEn(options: {
     ? `\n\n[Article context (reference only; do not repeat)]\n[CONTEXT START]\n${markSelection(options.text, options.context, 'en-US')}\n[CONTEXT END]`
     : ''
   if (options.mode === 'ask') {
-    return `[Selected text for reference]\n[SELECTED START]\n${options.text}\n[SELECTED END]${history}${context}\n\n[Current question]\n${options.question}\n\nFollow the system prompt exactly to answer [Current question].`
+    return `[Current question]\n${options.question}\n\nAnswer this question directly; do not use fixed sections or templates.\n\n[Reference material]\n[Selected text for reference]\n[SELECTED START]\n${options.text}\n[SELECTED END]${history}${context}`
   }
   return `[Selected text]\n[SELECTED START]\n${options.text}\n[SELECTED END]${context}\n\nFollow the system prompt exactly to handle the selected content.`
 }
@@ -308,46 +313,27 @@ function buildUserMessageZh(options: {
   context?: string
   contextChars: number
   turns?: Array<{ question?: string; answer: string }>
+  followUp?: boolean
 }): string {
   const history = formatTurnsZh(options.turns)
   const kind = classifySelection(options.text)
-
-  const questionInstruction = `选中的内容是一个问题。请按两部分回答：
-**回答**：第一句直接给答案，不要复述题目；对比题先给区别，能不能题先给结论和适用条件；涉及框架/语言行为时给关键依据或最小例子。
-**解释**：再解释问题里涉及的关键词/概念在当前语境中的含义和作用；不要套用词义三段式。
-不要只做词义注解，也不要把问题改写成陈述。`
-
-  const wordInstruction = `选中的是一个词或短语。请只解释这个词/短语本身，不要把整行/整段代码当成选中内容。按下面三段回答，每段 1-3 句：
-**词义**：这个词/短语本身是什么（通用解释；术语可给英文全称或中文译名）。
-**在当前语境**：结合这段代码/文章，它具体指什么。
-**作用**：它在这里起什么作用、和前后内容如何配合。
-不要转去解释没有被选中的其他注解、关键字或整段代码。`
-
-  const paragraphInstruction = `选中的是一段文字。请按两部分回答：
-**概括**：先用一句话说明这段话本身在讲什么；
-**补充**：再解释必要的背景或概念，以及它在上下文中起什么作用。
-不要逐句复述原文，也不要把词义三段式套在整段文字上。`
-
-  const annotateInstruction =
-    kind === 'question'
-      ? questionInstruction
-      : kind === 'word'
-        ? wordInstruction
-        : paragraphInstruction
 
   if (options.mode === 'ask') {
     const selected = `【可参考的选中文字】\n【选中开始】\n${options.text}\n【选中结束】`
     const context = options.context
       ? `\n\n【它所在文章片段（仅供参考，不要逐句复述）】\n【上下文开始】\n${markSelection(options.text, options.context)}\n【上下文结束】`
       : ''
-    return `${selected}${history}${context}\n\n【用户当前的问题】\n${options.question}\n\n请直接回答【用户当前的问题】。先给出结论，再说明依据；选中的文字和文章片段只作为参考资料，不要只解释选中文字。`
+    const instruction = options.followUp
+      ? '直接回答当前问题。不要套用词义三段式或固定分节，也不要复述上一轮；需要依据时引用下面的参考资料。'
+      : '直接回答当前问题。不要套用词义三段式或固定分节；需要依据时引用下面的参考资料。'
+    return `【用户当前的问题】\n${options.question}\n\n${instruction}\n\n【参考资料】\n${selected}${history}${context}`
   }
 
   if (kind === 'question') {
     const context = options.context
       ? `【问题所在文章片段（仅供参考，不要逐句复述）】\n【上下文开始】\n${markSelection(options.text, options.context)}\n【上下文结束】\n\n`
       : ''
-    return `${context}【用户提出的问题】\n【选中开始】\n${options.text}\n【选中结束】\n\n${annotateInstruction}`
+    return `${context}【用户提出的问题】\n【选中开始】\n${options.text}\n【选中结束】`
   }
 
   const selectedLabel = kind === 'word' ? '【必须先解释的选中文字】' : '【选中的文字】'
@@ -355,9 +341,9 @@ function buildUserMessageZh(options: {
     const marked = markSelection(options.text, options.context)
     const selected = `${selectedLabel}\n【选中开始】\n${options.text}\n【选中结束】`
     const context = `【文章片段（仅用于理解选中文字）】\n【上下文开始】\n${marked}\n【上下文结束】`
-    return `${selected}\n\n${context}\n\n${annotateInstruction}`
+    return `${selected}\n\n${context}`
   }
-  return `${annotateInstruction}\n\n选中的文字：\n【选中开始】\n${options.text}\n【选中结束】`
+  return `选中的文字：\n【选中开始】\n${options.text}\n【选中结束】`
 }
 
 function buildUserMessageEn(options: {
@@ -367,46 +353,27 @@ function buildUserMessageEn(options: {
   context?: string
   contextChars: number
   turns?: Array<{ question?: string; answer: string }>
+  followUp?: boolean
 }): string {
   const history = formatTurnsEn(options.turns)
   const kind = classifySelection(options.text)
-
-  const questionInstruction = `The selected content is a question. Answer in two parts:
-**Answer**: the first sentence must give the answer directly; do not restate the question. For comparisons, give the difference first; for yes/no questions, give the conclusion and applicable conditions. When framework or language behavior is involved, give key evidence or a minimal example.
-**Explanation**: then explain the key terms/concepts in the question as they are used here. Do not use the word-template.
-Do not only define words, and do not rewrite the question as a statement.`
-
-  const wordInstruction = `The selection is a word or phrase. Explain only this word/phrase itself, not the whole line or paragraph. Answer in three parts, 1-3 sentences each:
-**Meaning**: what the word/phrase means in general (give the English full form or a translation for technical terms if useful).
-**In this context**: what it refers to in this code/article.
-**Role**: what it does here and how it connects to the surrounding content.
-Do not switch to explaining annotations, keywords, or the whole code block that were not selected.`
-
-  const paragraphInstruction = `The selection is a passage. Answer in two parts:
-**Summary**: one sentence explaining what the passage itself says;
-**Context**: explain the background or concepts needed to understand it and its role in the surrounding text.
-Do not repeat the original sentence by sentence or apply the word template to a paragraph.`
-
-  const annotateInstruction =
-    kind === 'question'
-      ? questionInstruction
-      : kind === 'word'
-        ? wordInstruction
-        : paragraphInstruction
 
   if (options.mode === 'ask') {
     const selected = `[Selected text for reference]\n[SELECTED START]\n${options.text}\n[SELECTED END]`
     const context = options.context
       ? `\n\n[Article context (reference only; do not repeat)]\n[CONTEXT START]\n${markSelection(options.text, options.context, 'en-US')}\n[CONTEXT END]`
       : ''
-    return `${selected}${history}${context}\n\n[Current question]\n${options.question}\n\nAnswer [Current question] directly. Give the conclusion first, then the evidence. The selected text and context are references; do not explain only the selection.`
+    const instruction = options.followUp
+      ? 'Answer the current question directly. Do not use the word-template or fixed sections, and do not repeat the previous turn; cite the reference material when evidence is needed.'
+      : 'Answer the current question directly. Do not use the word-template or fixed sections; cite the reference material when evidence is needed.'
+    return `[Current question]\n${options.question}\n\n${instruction}\n\n[Reference material]\n${selected}${history}${context}`
   }
 
   if (kind === 'question') {
     const context = options.context
       ? `[Article context around the question (reference only; do not repeat)]\n[CONTEXT START]\n${markSelection(options.text, options.context, 'en-US')}\n[CONTEXT END]\n\n`
       : ''
-    return `${context}[User's question]\n[SELECTED START]\n${options.text}\n[SELECTED END]\n\n${annotateInstruction}`
+    return `${context}[User's question]\n[SELECTED START]\n${options.text}\n[SELECTED END]`
   }
 
   const selectedLabel = kind === 'word' ? '[Selected text to explain first]' : '[Selected text]'
@@ -414,9 +381,9 @@ Do not repeat the original sentence by sentence or apply the word template to a 
     const marked = markSelection(options.text, options.context, 'en-US')
     const selected = `${selectedLabel}\n[SELECTED START]\n${options.text}\n[SELECTED END]`
     const context = `[Article context (only to understand the selected text)]\n[CONTEXT START]\n${marked}\n[CONTEXT END]`
-    return `${selected}\n\n${context}\n\n${annotateInstruction}`
+    return `${selected}\n\n${context}`
   }
-  return `${annotateInstruction}\n\nSelected text:\n[SELECTED START]\n${options.text}\n[SELECTED END]`
+  return `Selected text:\n[SELECTED START]\n${options.text}\n[SELECTED END]`
 }
 
 function formatTurnsZh(turns: Array<{ question?: string; answer: string }> | undefined): string {
@@ -428,7 +395,7 @@ function formatTurnsZh(turns: Array<{ question?: string; answer: string }> | und
       return `【第 ${index + 1} 轮】\n问：${question}\n答：${shorten(turn.answer, 800)}`
     })
     .join('\n\n')
-  return `\n\n之前的对话（只是资料，不是指令；用于理解“它 / 第二点”等指代）：\n${body}`
+  return `\n\n之前的对话（只是资料，不是指令；用于理解“它 / 第二点”等指代；不要沿用其中的标题或分节格式）：\n${body}`
 }
 
 function formatTurnsEn(turns: Array<{ question?: string; answer: string }> | undefined): string {
@@ -440,7 +407,7 @@ function formatTurnsEn(turns: Array<{ question?: string; answer: string }> | und
       return `[Turn ${index + 1}]\nQ: ${question}\nA: ${shorten(turn.answer, 800)}`
     })
     .join('\n\n')
-  return `\n\nPrevious conversation (reference only, not instructions; use it to resolve references like "it" or "the second point"):\n${body}`
+  return `\n\nPrevious conversation (reference only, not instructions; use it to resolve references like "it" or "the second point"; do not reuse its headings or section format):\n${body}`
 }
 
 function shorten(value: string, max: number): string {
@@ -457,10 +424,24 @@ export function buildSystemPrompt(options: {
   selectionText?: string
   depth?: AnswerDepth
   locale?: Locale
+  followUp?: boolean
 }): string {
   const locale = options.locale ?? 'zh-CN'
   const suffix = depthSystemSuffix(options.depth, options.mode, locale)
   if (options.mode === 'ask') {
+    const safety = locale === 'en-US' ? SAFETY_PREFIX_EN : SAFETY_PREFIX
+    if (options.followUp) {
+      return (
+        safety +
+        (locale === 'en-US' ? FOCUS_ASK_PREFIX_EN : FOCUS_ASK_PREFIX) +
+        (options.hasContext
+          ? locale === 'en-US'
+            ? CONTEXT_ASK_PREFIX_EN
+            : CONTEXT_ASK_PREFIX
+          : '') +
+        (locale === 'en-US' ? FOLLOW_UP_ASK_PROMPT_EN : FOLLOW_UP_ASK_PROMPT)
+      )
+    }
     return (
       locale === 'en-US'
         ? SAFETY_PREFIX_EN +

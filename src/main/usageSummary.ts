@@ -1,4 +1,4 @@
-import type { UsageBucket, UsageDay, UsageRecord, UsageSummary } from '../shared/types'
+import type { UsageBucket, UsageDay, UsageRecord, UsageSummary } from '../shared/types.ts'
 
 function dayKey(ts: number): string {
   const d = new Date(ts)

@@ -1,27 +1,28 @@
 import { app, type BrowserWindow } from 'electron'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { chat, isLocalBaseUrl, listModels } from './ai'
-import { compressHistory } from './compress'
-import { listInstalledApps } from './apps'
-import { buildSystemPrompt, buildUserMessage, markSelection } from './prompt'
-import { startMockServer } from './selftestMock'
+import { chat, isLocalBaseUrl, listModels } from './ai.ts'
+import { compressHistory } from './compress.ts'
+import { listInstalledApps } from './apps.ts'
+import { buildSystemPrompt, buildUserMessage, markSelection } from './prompt.ts'
+import { startMockServer } from './selftestMock.ts'
+import { runGuiAcceptance } from './selftestGui.ts'
 import {
   askPanelQuestion,
   getActiveAnnotation,
   handleSelection,
   switchPanelModel,
   waitForPanelDone
-} from './annotationFlow'
-import type { SettingsStore } from './settings'
-import type { HistoryStore } from './history'
-import type { UsageStore } from './usage'
-import type { FavoriteStore } from './favorites'
-import type { WindowManager } from './windows'
-import { estimateCostCny } from '../shared/pricing'
-import { isFreeModel } from '../shared/presets'
-import { HISTORY_KEEP_RECENT, HISTORY_LIMIT, type AppState } from '../shared/types'
-import { HISTORY_REWRITE_BATCH } from './history'
+} from './annotationFlow.ts'
+import type { SettingsStore } from './settings.ts'
+import type { HistoryStore } from './history.ts'
+import type { UsageStore } from './usage.ts'
+import type { FavoriteStore } from './favorites.ts'
+import type { WindowManager } from './windows.ts'
+import { estimateCostCny } from '../shared/pricing.ts'
+import { isFreeModel } from '../shared/presets.ts'
+import { HISTORY_KEEP_RECENT, HISTORY_LIMIT, type AppState } from '../shared/types.ts'
+import { HISTORY_REWRITE_BATCH } from './history.ts'
 
 export interface SelftestDeps {
   windows: WindowManager
@@ -144,10 +145,12 @@ export async function runSelfTest(deps: SelftestDeps): Promise<void> {
     await new Promise((r) => setTimeout(r, 400))
     await captureWindow(deps.windows.panel, join(outDir, 'panel.png'))
 
-    const secondDone = waitForPanelDone()
     if (!switchPanelModel('custom', 'mock-annotator-2')) throw new Error('切换模型失败')
-    await secondDone
     await new Promise((r) => setTimeout(r, 400))
+    if (getActiveAnnotation()?.model !== 'mock-annotator-2') throw new Error('切换模型未生效')
+    const switchedDone = waitForPanelDone()
+    void askPanelQuestion('用一句话总结这段文字')
+    await switchedDone
     await captureWindow(deps.windows.panel, join(outDir, 'panel-switch.png'))
 
     deps.windows.closePanel()
@@ -287,7 +290,7 @@ export async function runSelfTest(deps: SelftestDeps): Promise<void> {
       await captureWindow(deps.windows.settings, join(outDir, 'settings-search.png'))
     }
 
-    await clickNav(deps.windows, 1)
+    await clickNav(deps.windows, '模型服务')
     await captureWindow(deps.windows.settings, join(outDir, 'models.png'))
     if (settingsContents) {
       await settingsContents.executeJavaScript("document.querySelectorAll('.mode')[1]?.click()")
@@ -299,7 +302,7 @@ export async function runSelfTest(deps: SelftestDeps): Promise<void> {
       await new Promise((r) => setTimeout(r, 500))
       await captureWindow(deps.windows.settings, join(outDir, 'provider-guide.png'))
     }
-    await clickNav(deps.windows, 2)
+    await clickNav(deps.windows, '注解提示词')
     await new Promise((r) => setTimeout(r, 600))
     if (settingsContents) {
       await settingsContents.executeJavaScript(
@@ -308,7 +311,7 @@ export async function runSelfTest(deps: SelftestDeps): Promise<void> {
       await new Promise((r) => setTimeout(r, 400))
     }
     await captureWindow(deps.windows.settings, join(outDir, 'prompt.png'))
-    await clickNav(deps.windows, 3)
+    await clickNav(deps.windows, '历史记录')
     if (settingsContents) {
       await new Promise((r) => setTimeout(r, 400))
       const threadInfo = await settingsContents.executeJavaScript(
@@ -334,12 +337,12 @@ export async function runSelfTest(deps: SelftestDeps): Promise<void> {
       console.log('SELFTEST_HISTORY_FAVORITE', JSON.stringify({ count: deps.favorites.list().length }))
     }
     await captureWindow(deps.windows.settings, join(outDir, 'deps.history.png'))
-    await clickNav(deps.windows, 4)
+    await clickNav(deps.windows, '收藏')
     await new Promise((r) => setTimeout(r, 500))
     await captureWindow(deps.windows.settings, join(outDir, 'deps.favorites.png'))
-    await clickNav(deps.windows, 5)
+    await clickNav(deps.windows, '用量统计')
     await captureWindow(deps.windows.settings, join(outDir, 'deps.usage.png'))
-    await clickNav(deps.windows, 6)
+    await clickNav(deps.windows, '关于')
     await captureWindow(deps.windows.settings, join(outDir, 'about.png'))
 
     const ollamaProvider = {
@@ -392,7 +395,7 @@ export async function runSelfTest(deps: SelftestDeps): Promise<void> {
         ok: true
       })
     }
-    const historyFile = join(app.getPath('userData'), 'deps.history.jsonl')
+    const historyFile = join(app.getPath('userData'), 'history.jsonl')
     const countHistoryLines = (): number =>
       readFileSync(historyFile, 'utf8')
         .split('\n')
@@ -403,7 +406,7 @@ export async function runSelfTest(deps: SelftestDeps): Promise<void> {
     }
     console.log('SELFTEST_HISTORY_FILE', JSON.stringify({ lines: seededHistoryLines }))
     deps.windows.settings?.webContents.send('history:changed')
-    await clickNav(deps.windows, 3)
+    await clickNav(deps.windows, '历史记录')
     await new Promise((r) => setTimeout(r, 700))
     await captureWindow(deps.windows.settings, join(outDir, 'history-full.png'))
 
@@ -484,26 +487,22 @@ export async function runSelfTest(deps: SelftestDeps): Promise<void> {
     depthChip.webContents.sendInputEvent({ type: 'mouseDown', x: 29, y: 22, button: 'left', clickCount: 1 })
     depthChip.webContents.sendInputEvent({ type: 'mouseUp', x: 29, y: 22, button: 'left', clickCount: 1 })
     await depthFirstDone
-    const depthSecondDone = waitForPanelDone()
     const depthAccepted = await deps.windows.panel?.webContents.executeJavaScript(
       "window.zhujie.panelSetDepth('deep')"
     )
-    if (!depthAccepted) throw new Error('增强模式切换未被接受')
-    await depthSecondDone
-    await new Promise((r) => setTimeout(r, 300))
-    const depthUi = await deps.windows.panel?.webContents.executeJavaScript(
-      "(() => ({ active: Boolean(document.querySelector('.icon-btn.depth.active')), badge: Array.from(document.querySelectorAll('.depth-badge')).map((el) => el.textContent || '').join('') }))()"
-    )
-    if (!depthUi?.active || !String(depthUi.badge).includes('增强')) {
-      throw new Error('增强模式界面状态未生效')
-    }
-    const latestDepth = deps.history.list(10)[0]?.depth
-    if (latestDepth !== 'deep') throw new Error('增强模式未写入历史记录')
-    console.log('SELFTEST_DEPTH', JSON.stringify({ active: depthUi.active, depth: latestDepth }))
-    await captureWindow(deps.windows.panel, join(outDir, 'panel-deep.png'))
+    if (depthAccepted) throw new Error('增强模式已删除但仍被接受')
+    console.log('SELFTEST_DEPTH', JSON.stringify({ deepRemoved: true }))
 
     deps.windows.closePanel()
     deps.settings.update({ answerDepth: 'standard' })
+
+    await runGuiAcceptance({
+      windows: deps.windows,
+      settings: deps.settings,
+      favorites: deps.favorites,
+      mock,
+      log: (line) => console.log(line)
+    })
 
     const summary = deps.usage.summary()
     writeFileSync(
@@ -559,10 +558,12 @@ export async function runSelfTest(deps: SelftestDeps): Promise<void> {
   }
 }
 
-async function clickNav(windows: WindowManager, index: number): Promise<void> {
+async function clickNav(windows: WindowManager, label: string): Promise<void> {
   const contents = windows.settings?.webContents
   if (!contents) return
-  await contents.executeJavaScript(`document.querySelectorAll('.nav-item')[${index}]?.click()`)
+  await contents.executeJavaScript(
+    `[...document.querySelectorAll('.nav-item')].find((el) => el.innerText.trim() === ${JSON.stringify(label)})?.click()`
+  )
   await new Promise((r) => setTimeout(r, 400))
 }
 

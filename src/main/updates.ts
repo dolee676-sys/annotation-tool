@@ -10,11 +10,11 @@ import {
 } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
-import type { UpdateStatus } from '../shared/types'
-import { isNewerVersion, parseReleaseVersion } from '../shared/version'
-import { translate, type Locale } from '../shared/i18n'
-import { APPLY_SCRIPT } from './applyUpdateScript'
-import { parseApplyResult, parseChecksum, verifyDownloadedFile } from './updateSafety'
+import type { UpdateStatus } from '../shared/types.ts'
+import { isNewerVersion, parseReleaseVersion } from '../shared/version.ts'
+import { translate, type Locale } from '../shared/i18n.ts'
+import { APPLY_SCRIPT } from './applyUpdateScript.ts'
+import { parseApplyResult, parseChecksum, verifyDownloadedFile } from './updateSafety.ts'
 
 const run = promisify(execFile)
 const REPO = 'dolee676-sys/annotation-tool'

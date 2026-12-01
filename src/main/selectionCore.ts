@@ -1,3 +1,8 @@
+import { logError } from './logger.ts'
+
+const SELECTION_TIMEOUT_MS = 5000
+const RECOVERY_COOLDOWN_MS = 15000
+
 export interface Point {
   x: number
   y: number
@@ -29,6 +34,7 @@ type SelectionHookCtor = new () => SelectionHookInstance
 export interface SelectionHookInstance {
   on(event: 'text-selection', cb: (data: RawSelection) => void): void
   on(event: 'mouse-down', cb: (data: MousePoint & { button?: number }) => void): void
+  on(event: 'mouse-up', cb: (data: MousePoint & { button?: number }) => void): void
   on(event: 'mouse-wheel', cb: (data: MousePoint & { flag?: number }) => void): void
   on(event: 'key-down', cb: (data: { uniKey?: string; vkCode?: number }) => void): void
   on(event: 'status', cb: (status: string) => void): void
@@ -63,6 +69,11 @@ export class SelectionService {
   private hook: SelectionHookInstance | null = null
   private readonly handlers: SelectionHandlers
   private readonly factory: SelectionHookFactory
+  private mouseDown: { point: MousePoint; at: number } | null = null
+  private lastClick: { point: MousePoint; at: number } | null = null
+  private selectionTimer: NodeJS.Timeout | null = null
+  private recoveryTimer: NodeJS.Timeout | null = null
+  private lastRecoveryAt = 0
   status: HookStatus = 'stopped'
   error?: string
 
@@ -73,6 +84,10 @@ export class SelectionService {
 
   start(): boolean {
     if (this.hook) return this.isRunning()
+    this.clearSelectionTimer()
+    this.clearRecoveryTimer()
+    this.mouseDown = null
+    this.lastClick = null
     this.error = undefined
     let hook: SelectionHookInstance | null = null
     let startFailure: string | null = null
@@ -91,10 +106,15 @@ export class SelectionService {
     try {
       hook = this.factory()
       hook.on('text-selection', (data) => {
+        this.clearSelectionTimer()
         this.handlers.onSelection(data)
       })
       hook.on('mouse-down', (data) => {
+        this.mouseDown = { point: { x: data.x, y: data.y }, at: Date.now() }
         this.handlers.onMouseDown({ x: data.x, y: data.y })
+      })
+      hook.on('mouse-up', (data) => {
+        this.handleMouseUp({ x: data.x, y: data.y }, data.button)
       })
       hook.on('mouse-wheel', () => this.handlers.onWheel())
       hook.on('key-down', (data) => {
@@ -109,9 +129,11 @@ export class SelectionService {
         }
       })
       hook.on('error', (err) => {
+        const starting = this.hook !== hook
         startFailure = err.message
         this.error = err.message
         this.setStatus('error', err.message)
+        if (!starting && this.hook === hook) this.scheduleRecovery(3000)
       })
 
       const started = hook.start({ enableClipboard: true, debug: false })
@@ -140,6 +162,55 @@ export class SelectionService {
     }
   }
 
+  private handleMouseUp(point: MousePoint, button = 0): void {
+    const down = this.mouseDown
+    this.mouseDown = null
+    if (button !== 0 || !down) return
+    const at = Date.now()
+    const moved = Math.hypot(point.x - down.point.x, point.y - down.point.y) >= 6
+    const previous = this.lastClick
+    const doubleClick = Boolean(
+      previous &&
+        at - previous.at <= 500 &&
+        Math.hypot(point.x - previous.point.x, point.y - previous.point.y) <= 4
+    )
+    this.lastClick = { point, at }
+    if (!moved && !doubleClick) return
+    this.clearSelectionTimer()
+    this.selectionTimer = setTimeout(() => {
+      this.selectionTimer = null
+      if (this.status !== 'running' || (this.lastRecoveryAt > 0 && Date.now() - this.lastRecoveryAt < RECOVERY_COOLDOWN_MS)) return
+      this.lastRecoveryAt = Date.now()
+      logError('selection:timeout', new Error('选区读取超时，正在静默重启取词服务'))
+      this.restart()
+    }, SELECTION_TIMEOUT_MS)
+    this.selectionTimer.unref()
+  }
+
+  private scheduleRecovery(delayMs: number): void {
+    this.clearRecoveryTimer()
+    this.recoveryTimer = setTimeout(() => {
+      this.recoveryTimer = null
+      if (this.status !== 'error' || (this.lastRecoveryAt > 0 && Date.now() - this.lastRecoveryAt < RECOVERY_COOLDOWN_MS)) return
+      this.lastRecoveryAt = Date.now()
+      logError('selection:recover', new Error(this.error ?? '取词服务异常，正在静默重启'))
+      this.restart()
+    }, delayMs)
+    this.recoveryTimer.unref()
+  }
+
+  private clearSelectionTimer(): void {
+    if (!this.selectionTimer) return
+    clearTimeout(this.selectionTimer)
+    this.selectionTimer = null
+  }
+
+  private clearRecoveryTimer(): void {
+    if (!this.recoveryTimer) return
+    clearTimeout(this.recoveryTimer)
+    this.recoveryTimer = null
+  }
+
   private setStatus(status: HookStatus, error?: string): void {
     this.status = status
     if (error) this.error = error
@@ -147,6 +218,10 @@ export class SelectionService {
   }
 
   stop(): void {
+    this.clearSelectionTimer()
+    this.clearRecoveryTimer()
+    this.mouseDown = null
+    this.lastClick = null
     const hook = this.hook
     this.hook = null
     if (hook) {

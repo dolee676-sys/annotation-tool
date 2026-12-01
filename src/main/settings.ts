@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   type ProviderKind,
@@ -15,6 +15,8 @@ import {
 } from '../shared/settingsSchema.ts'
 import { PROVIDER_PRESETS } from '../shared/presets.ts'
 import { isChatModel, sortModelsForProvider } from '../shared/modelCatalog.ts'
+import { writeFileAtomic } from './jsonStore.ts'
+import { logError } from './logger.ts'
 
 export interface StoredProvider {
   id: string
@@ -76,6 +78,38 @@ function defaults(): StoredSettings {
   }
 }
 
+function normalizeProviders(value: unknown): StoredProvider[] {
+  if (!Array.isArray(value)) return defaultProviders()
+  const providers: StoredProvider[] = []
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue
+    const p = item as Partial<StoredProvider>
+    if (typeof p.id !== 'string' || !p.id.trim()) continue
+    const preset = PROVIDER_PRESETS.find((entry) => entry.id === (p.presetId ?? p.id))
+    providers.push({
+      id: p.id,
+      name: typeof p.name === 'string' && p.name.trim() ? p.name : preset?.name ?? p.id,
+      kind: p.kind === 'ollama' ? 'ollama' : 'openai',
+      baseUrl: typeof p.baseUrl === 'string' ? p.baseUrl : preset?.baseUrl ?? '',
+      keyEnc: typeof p.keyEnc === 'string' && p.keyEnc ? p.keyEnc : undefined,
+      models: Array.isArray(p.models)
+        ? p.models.filter((model): model is string => typeof model === 'string')
+        : [],
+      builtin: p.builtin === true,
+      presetId: typeof p.presetId === 'string' ? p.presetId : preset?.id,
+      priceIn:
+        typeof p.priceIn === 'number' && Number.isFinite(p.priceIn)
+          ? p.priceIn
+          : preset?.priceIn ?? 0,
+      priceOut:
+        typeof p.priceOut === 'number' && Number.isFinite(p.priceOut)
+          ? p.priceOut
+          : preset?.priceOut ?? 0
+    })
+  }
+  return providers.length > 0 ? providers : defaultProviders()
+}
+
 function settingsPath(dir: string): string {
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
   return join(dir, 'settings.json')
@@ -106,60 +140,15 @@ export class SettingsStore {
       this.writeNow(d)
       return d
     }
+    let raw: Partial<StoredSettings>
     try {
-      const raw = JSON.parse(readFileSync(file, 'utf8')) as Partial<StoredSettings>
-      const merged: StoredSettings = {
-        ...normalizeSettings({
-          ...raw,
-          language: raw.language || 'zh-CN',
-          answerLanguage: raw.answerLanguage || 'auto'
-        }),
-        promptStandardVersion:
-          typeof raw.promptStandardVersion === 'number' ? raw.promptStandardVersion : 0,
-        providers: raw.providers ?? defaultProviders()
+      const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'))
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('设置文件不是对象')
       }
-      for (const provider of merged.providers) {
-        if (typeof provider.priceIn !== 'number' || typeof provider.priceOut !== 'number') {
-          const preset = PROVIDER_PRESETS.find((item) => item.id === provider.id)
-          provider.priceIn = preset?.priceIn ?? 0
-          provider.priceOut = preset?.priceOut ?? 0
-        }
-      }
-      let prunedModels = false
-      for (const provider of merged.providers) {
-        const key = provider.presetId ?? provider.id
-        if (key !== 'qwen' || !Array.isArray(provider.models)) continue
-        const usable = provider.models.filter((model) => isChatModel(key, model))
-        if (usable.length !== provider.models.length) {
-          provider.models = usable
-          prunedModels = true
-        }
-      }
-      if (prunedModels) {
-        const def = merged.providers.find((p) => p.id === merged.defaultProviderId)
-        if (
-          def &&
-          (def.presetId ?? def.id) === 'qwen' &&
-          merged.defaultModel &&
-          !def.models.includes(merged.defaultModel)
-        ) {
-          merged.defaultModel = def.models[0] ?? ''
-        }
-        this.writeNow(merged)
-      }
-      const known = new Set(merged.providers.map((p) => p.id))
-      for (const p of defaultProviders()) {
-        if (!known.has(p.id)) merged.providers.push(p)
-      }
-      if (!raw.promptStandardVersion || raw.promptStandardVersion < 2) {
-        if (!merged.prompt.includes('**词义**')) {
-          merged.prompt = `${merged.prompt.trim()}\n\n${PROMPT_STANDARD_SUFFIX}`
-        }
-        merged.promptStandardVersion = 2
-        this.writeNow(merged)
-      }
-      return merged
-    } catch {
+      raw = parsed as Partial<StoredSettings>
+    } catch (error) {
+      logError('settings:load', error)
       const backup = `${file}.broken-${Date.now()}`
       try {
         renameSync(file, backup)
@@ -170,19 +159,83 @@ export class SettingsStore {
       this.writeNow(d)
       return d
     }
+
+    const merged = this.buildBase(raw)
+    try {
+      this.migrate(merged, raw)
+    } catch (error) {
+      // 迁移失败只记录，不能把用户整份配置当成损坏文件重置
+      this.lastWriteError = error instanceof Error ? error.message : String(error)
+      logError('settings:migrate', error)
+    }
+    return merged
+  }
+
+  private buildBase(raw: Partial<StoredSettings>): StoredSettings {
+    return {
+      ...normalizeSettings({
+        ...raw,
+        language: raw.language || 'zh-CN',
+        answerLanguage: raw.answerLanguage || 'auto'
+      }),
+      promptStandardVersion:
+        typeof raw.promptStandardVersion === 'number' ? raw.promptStandardVersion : 0,
+      providers: normalizeProviders(raw.providers)
+    }
+  }
+
+  private migrate(merged: StoredSettings, raw: Partial<StoredSettings>): void {
+    for (const provider of merged.providers) {
+      if (typeof provider.priceIn !== 'number' || typeof provider.priceOut !== 'number') {
+        const preset = PROVIDER_PRESETS.find((item) => item.id === provider.id)
+        provider.priceIn = preset?.priceIn ?? 0
+        provider.priceOut = preset?.priceOut ?? 0
+      }
+    }
+    let prunedModels = false
+    for (const provider of merged.providers) {
+      const key = provider.presetId ?? provider.id
+      if (key !== 'qwen' || !Array.isArray(provider.models)) continue
+      const usable = provider.models.filter((model) => isChatModel(key, model))
+      if (usable.length !== provider.models.length) {
+        provider.models = usable
+        prunedModels = true
+      }
+    }
+    if (prunedModels) {
+      const def = merged.providers.find((p) => p.id === merged.defaultProviderId)
+      if (
+        def &&
+        (def.presetId ?? def.id) === 'qwen' &&
+        merged.defaultModel &&
+        !def.models.includes(merged.defaultModel)
+      ) {
+        merged.defaultModel = def.models[0] ?? ''
+      }
+      this.writeNow(merged)
+    }
+    const known = new Set(merged.providers.map((p) => p.id))
+    for (const p of defaultProviders()) {
+      if (!known.has(p.id)) merged.providers.push(p)
+    }
+    if (!raw.promptStandardVersion || raw.promptStandardVersion < 2) {
+      if (!merged.prompt.includes('**词义**')) {
+        merged.prompt = `${merged.prompt.trim()}\n\n${PROMPT_STANDARD_SUFFIX}`
+      }
+      merged.promptStandardVersion = 2
+      this.writeNow(merged)
+    }
   }
 
   private writeNow(data: StoredSettings): boolean {
     const file = settingsPath(this.dir)
-    const tmp = `${file}.tmp`
     try {
-      writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8')
-      renameSync(tmp, file)
+      writeFileAtomic(file, JSON.stringify(data, null, 2))
       this.lastWriteError = null
       return true
     } catch (error) {
       this.lastWriteError = error instanceof Error ? error.message : String(error)
-      console.error('[settings] 写入配置失败', error)
+      logError('settings:write', error)
       return false
     }
   }
@@ -256,15 +309,23 @@ export class SettingsStore {
 
   saveProvider(patch: ProviderPatch): StoredProvider {
     const existing = patch.id ? this.getProvider(patch.id) : undefined
+    const encryptedKey =
+      typeof patch.apiKey === 'string' && patch.apiKey.trim()
+        ? this.encrypt(patch.apiKey.trim())
+        : undefined
     if (existing) {
+      const previousBaseUrl = existing.baseUrl
       existing.name = patch.name.trim() || existing.name
       existing.kind = patch.kind
       existing.baseUrl = patch.baseUrl.trim().replace(/\/+$/, '')
       if (typeof patch.priceIn === 'number') existing.priceIn = Math.max(0, patch.priceIn)
       if (typeof patch.priceOut === 'number') existing.priceOut = Math.max(0, patch.priceOut)
       if (patch.apiKey === null) existing.keyEnc = undefined
-      else if (typeof patch.apiKey === 'string' && patch.apiKey.trim()) {
-        existing.keyEnc = this.encrypt(patch.apiKey.trim())
+      else if (encryptedKey) {
+        existing.keyEnc = encryptedKey
+      } else if (existing.baseUrl !== previousBaseUrl) {
+        // 换地址就换信任域：旧 Key 不能跟着发到新主机
+        existing.keyEnc = undefined
       }
     } else {
       const id = `custom-${Date.now().toString(36)}`
@@ -278,8 +339,8 @@ export class SettingsStore {
         priceIn: Math.max(0, patch.priceIn ?? 0),
         priceOut: Math.max(0, patch.priceOut ?? 0)
       }
-      if (typeof patch.apiKey === 'string' && patch.apiKey.trim()) {
-        created.keyEnc = this.encrypt(patch.apiKey.trim())
+      if (encryptedKey) {
+        created.keyEnc = encryptedKey
       }
       this.data.providers.push(created)
     }
@@ -320,7 +381,10 @@ export class SettingsStore {
   }
 
   private encrypt(key: string): string {
-    return this.codec?.encrypt(key) ?? `plain:${Buffer.from(key, 'utf8').toString('base64')}`
+    if (!this.codec) {
+      throw new Error('系统安全存储不可用，无法保存 API Key')
+    }
+    return this.codec.encrypt(key)
   }
 
   clearDetectedApps(): void {

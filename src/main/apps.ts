@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import type { AppEntry } from '../shared/types'
+import type { AppEntry } from '../shared/types.ts'
 
 const run = promisify(execFile)
 
@@ -42,7 +42,7 @@ function stripExe(name: string): string {
   return name.replace(/\.exe$/i, '')
 }
 
-function parseJson(raw: string): unknown[] {
+export function parseAppJson(raw: string): unknown[] {
   const text = raw.trim()
   if (!text) return []
   try {
@@ -55,27 +55,20 @@ function parseJson(raw: string): unknown[] {
   }
 }
 
-type RawRunning = { Name?: string; Title?: string; Path?: string }
-type RawInstalled = { Name?: string; Path?: string }
+export type RawRunning = { Name?: string; Title?: string; Path?: string }
+export type RawInstalled = { Name?: string; Path?: string }
 
 let cache: { at: number; items: AppEntry[] } | null = null
 
-export async function listInstalledApps(force = false): Promise<AppEntry[]> {
-  if (process.platform !== 'win32') return []
-  if (!force && cache && Date.now() - cache.at < 30_000) return cache.items
-
-  const options = { timeout: 20_000, maxBuffer: 20 * 1024 * 1024, windowsHide: true }
-  const [runningResult, installedResult] = await Promise.allSettled([
-    run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', RUNNING_SCRIPT], options),
-    run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', INSTALLED_SCRIPT], options)
-  ])
-
-  const running = runningResult.status === 'fulfilled' ? parseJson(runningResult.value.stdout) : []
-  const installed = installedResult.status === 'fulfilled' ? parseJson(installedResult.value.stdout) : []
-
+export function mergeAppEntries(
+  rawRunning: unknown[],
+  rawInstalled: unknown[]
+): AppEntry[] {
+  const running = rawRunning as RawRunning[]
+  const installed = rawInstalled as RawInstalled[]
   const map = new Map<string, AppEntry>()
 
-  for (const item of installed as RawInstalled[]) {
+  for (const item of installed) {
     if (!item.Name || !item.Path) continue
     if (BAD_NAMES.test(item.Name)) continue
     const exe = item.Path.split(/[\\/]/).pop() ?? ''
@@ -114,11 +107,25 @@ export async function listInstalledApps(force = false): Promise<AppEntry[]> {
     }
   }
 
-  const items = Array.from(map.values()).sort((a, b) => {
+  return Array.from(map.values()).sort((a, b) => {
     if (a.running !== b.running) return a.running ? -1 : 1
     return a.name.localeCompare(b.name, 'zh-CN')
   })
+}
 
+export async function listInstalledApps(force = false): Promise<AppEntry[]> {
+  if (process.platform !== 'win32') return []
+  if (!force && cache && Date.now() - cache.at < 30_000) return cache.items
+  const options = { timeout: 20_000, maxBuffer: 20 * 1024 * 1024, windowsHide: true }
+  const [runningResult, installedResult] = await Promise.allSettled([
+    run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', RUNNING_SCRIPT], options),
+    run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', INSTALLED_SCRIPT], options)
+  ])
+  const running =
+    runningResult.status === 'fulfilled' ? parseAppJson(runningResult.value.stdout) : []
+  const installed =
+    installedResult.status === 'fulfilled' ? parseAppJson(installedResult.value.stdout) : []
+  const items = mergeAppEntries(running, installed)
   cache = { at: Date.now(), items }
   return items
 }

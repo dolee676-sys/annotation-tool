@@ -7,9 +7,9 @@ import {
   type HistoryRecord,
   type HistorySummary
 } from '../shared/types.ts'
-import type { HistoryStore } from './history'
-import type { StoredProvider } from './settings'
-import type { UsageStore } from './usage'
+import type { HistoryStore } from './history.ts'
+import type { StoredProvider } from './settings.ts'
+import type { UsageStore } from './usage.ts'
 
 const MAX_BATCH_CHARS = 36000
 

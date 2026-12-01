@@ -1,4 +1,4 @@
-import type { StoredProvider } from './settings'
+import type { StoredProvider } from './settings.ts'
 
 export interface ChatOptions {
   provider: StoredProvider
@@ -130,6 +130,7 @@ async function chatOllama(options: ChatOptions): Promise<ChatResult> {
   let gotUsage = false
   let finishReason: string | null = null
   let thinkingChars = 0
+  const badLines: string[] = []
 
   const handleLine = (line: string): void => {
     const trimmed = line.trim()
@@ -145,6 +146,7 @@ async function chatOllama(options: ChatOptions): Promise<ChatResult> {
     try {
       obj = JSON.parse(trimmed)
     } catch {
+      if (badLines.length < 3) badLines.push(trimmed.slice(0, 200))
       return
     }
     if (obj.error) throw new Error(obj.error)
@@ -181,6 +183,11 @@ async function chatOllama(options: ChatOptions): Promise<ChatResult> {
     }
     if (thinkingChars > 0) {
       throw new Error('模型只返回了思考过程，没有返回最终回答；请换用非推理模型或提高输出上限。')
+    }
+    if (badLines.length > 0) {
+      throw new Error(
+        `模型返回了无法解析的响应（可能是代理或网关拦截页）：${badLines.join(' | ')}`
+      )
     }
     throw new Error('模型没有返回可显示的内容')
   }
@@ -235,10 +242,17 @@ async function chatOpenAI(options: ChatOptions): Promise<ChatResult> {
   let gotUsage = false
   let finishReason: string | null = null
   let reasoningChars = 0
+  const badLines: string[] = []
 
   const handleLine = (line: string): void => {
     const trimmed = line.trim()
-    if (!trimmed.startsWith('data:')) return
+    if (!trimmed) return
+    if (!trimmed.startsWith('data:')) {
+      if (!trimmed.startsWith(':') && !/^(event|id|retry):/i.test(trimmed) && badLines.length < 3) {
+        badLines.push(trimmed.slice(0, 200))
+      }
+      return
+    }
     const payload = trimmed.slice(5).trim()
     if (!payload || payload === '[DONE]') return
     let obj: {
@@ -253,6 +267,7 @@ async function chatOpenAI(options: ChatOptions): Promise<ChatResult> {
     try {
       obj = JSON.parse(payload)
     } catch {
+      if (badLines.length < 3) badLines.push(payload.slice(0, 200))
       return
     }
     if (obj.error?.message) throw new Error(obj.error.message)
@@ -291,6 +306,11 @@ async function chatOpenAI(options: ChatOptions): Promise<ChatResult> {
     }
     if (reasoningChars > 0) {
       throw new Error('模型只返回了思考过程，没有返回最终回答；请换用非推理模型或提高输出上限。')
+    }
+    if (badLines.length > 0) {
+      throw new Error(
+        `模型返回了无法解析的响应（可能是代理或网关拦截页）：${badLines.join(' | ')}`
+      )
     }
     throw new Error('模型没有返回可显示的内容')
   }
