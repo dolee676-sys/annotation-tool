@@ -1,10 +1,10 @@
-import type { AppState } from '../../../shared/types'
+import type { AppState } from '../../../shared/types.ts'
 import {
   PROVIDER_PRESETS,
   presetName,
   presetTagline
-} from '../../../shared/presets'
-import { t } from '../i18n'
+} from '../../../shared/presets.ts'
+import { t } from '../i18n.ts'
 
 interface ProviderPresetsProps {
   state: AppState

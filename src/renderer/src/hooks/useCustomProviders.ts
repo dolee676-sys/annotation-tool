@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import type { AppState, ProviderKind } from '../../../shared/types'
-import { t } from '../i18n'
-import { readableError } from '../logic/format'
-import type { TestState } from '../components/ProviderCard'
+import type { AppState, ProviderKind } from '../../../shared/types.ts'
+import { t } from '../i18n.ts'
+import { readableError } from '../logic/format.ts'
+import type { TestState } from '../components/ProviderCard.tsx'
 
 export interface ProviderEditorState {
   id?: string

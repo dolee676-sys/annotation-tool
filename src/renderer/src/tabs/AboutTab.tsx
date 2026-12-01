@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import type { AppState, SettingsPatch, UpdateProgress } from '../../../shared/types'
-import { t } from '../i18n'
-import { readableError } from '../logic/format'
+import type { AppState, SettingsPatch, UpdateProgress } from '../../../shared/types.ts'
+import { t } from '../i18n.ts'
+import { readableError } from '../logic/format.ts'
 
 interface AboutTabProps {
   active: boolean

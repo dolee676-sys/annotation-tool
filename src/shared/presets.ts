@@ -1,5 +1,5 @@
-import type { ProviderKind } from './types'
-import type { Locale } from './i18n'
+import type { ProviderKind } from './types.ts'
+import type { Locale } from './i18n.ts'
 
 export interface ProviderGuide {
   steps: string[]

@@ -1,8 +1,8 @@
-import type { AppState, ProviderView } from '../../../shared/types'
-import { presetGuide, presetName, type ProviderPreset } from '../../../shared/presets'
-import { t } from '../i18n'
-import { ModelPicker } from './ModelPicker'
-import { PresetGuide } from './PresetGuide'
+import type { AppState, ProviderView } from '../../../shared/types.ts'
+import { presetGuide, presetName, type ProviderPreset } from '../../../shared/presets.ts'
+import { t } from '../i18n.ts'
+import { ModelPicker } from './ModelPicker.tsx'
+import { PresetGuide } from './PresetGuide.tsx'
 
 interface ProviderSetupProps {
   state: AppState

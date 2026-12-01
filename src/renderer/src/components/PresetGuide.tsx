@@ -1,5 +1,5 @@
-import type { ProviderGuide } from '../../../shared/presets'
-import { t } from '../i18n'
+import type { ProviderGuide } from '../../../shared/presets.ts'
+import { t } from '../i18n.ts'
 
 interface PresetGuideProps {
   name: string

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import type { AppState, ProjectIndexInfo, SettingsPatch } from '../../../shared/types'
-import { t } from '../i18n'
+import type { AppState, ProjectIndexInfo, SettingsPatch } from '../../../shared/types.ts'
+import { t } from '../i18n.ts'
 
 interface ProgrammingTabProps {
   active: boolean
@@ -114,22 +114,8 @@ export function ProgrammingTab({
 
       <div className="panel-card">
         <div className="card-head"><h2>{t('读取方式与范围')}</h2></div>
-        <div className="seg">
-          <button
-            className={settings.projectMode === 'retrieve' ? 'on' : ''}
-            onClick={() => void patch({ projectMode: 'retrieve' })}
-          >
-            {t('智能检索')}
-          </button>
-          <button
-            className={settings.projectMode === 'all' ? 'on' : ''}
-            onClick={() => void patch({ projectMode: 'all' })}
-          >
-            {t('全部源码')}
-          </button>
-        </div>
-        <p className="muted">{t('智能检索：按问题挑相关代码；报错指向的文件会优先读取并带上行号，再补充导入/调用文件。配置和差异全量带上。全部源码：读取全部代码，不设字数上限。')}</p>
-        <p className="muted">{t('普通提问按需读取项目：概念解释只带当前文件；报错、文件路径、代码实现、对照参考项目或顶部检查才扫描项目。')}</p>
+        <p className="muted">{t('默认智能检索：按问题挑相关代码；报错指向的文件会优先读取并带上行号，再补充导入/调用文件。配置和差异全量带上。')}</p>
+        <p className="muted">{t('普通注解和提问不扫描项目，只有报错、文件路径、代码实现、对照参考项目或顶部检查才读取；需要全部源码请用瞄准框全盘诊断。')}</p>
         <p className="muted">{t('可直接粘贴完整报错栈，带文件路径和行号时定位更准确')}</p>
         <label className="field">
           <span>{t('始终包含的文件（相对路径，每行一个）')}</span>

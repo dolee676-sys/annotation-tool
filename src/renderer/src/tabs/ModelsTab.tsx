@@ -1,11 +1,11 @@
-import type { AppState, SettingsPatch } from '../../../shared/types'
-import { t } from '../i18n'
-import { useModelsTab } from '../hooks/useModelsTab'
-import { ActiveProviderCard, ModeSwitch } from '../components/ActiveProviderCard'
-import { AdvancedProviders } from '../components/AdvancedProviders'
-import { LanguagePreferences } from '../components/LanguagePreferences'
-import { ProviderPresets } from '../components/ProviderPresets'
-import { ProviderSetup } from '../components/ProviderSetup'
+import type { AppState, SettingsPatch } from '../../../shared/types.ts'
+import { t } from '../i18n.ts'
+import { useModelsTab } from '../hooks/useModelsTab.ts'
+import { ActiveProviderCard, ModeSwitch } from '../components/ActiveProviderCard.tsx'
+import { AdvancedProviders } from '../components/AdvancedProviders.tsx'
+import { LanguagePreferences } from '../components/LanguagePreferences.tsx'
+import { ProviderPresets } from '../components/ProviderPresets.tsx'
+import { ProviderSetup } from '../components/ProviderSetup.tsx'
 
 interface ModelsTabProps {
   active: boolean

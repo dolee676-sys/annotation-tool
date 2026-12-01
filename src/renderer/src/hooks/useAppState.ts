@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
-import type { AppState, SettingsPatch } from '../../../shared/types'
-import { setI18nLocale } from '../i18n'
-import { readableError } from '../logic/format'
+import type { AppState, SettingsPatch } from '../../../shared/types.ts'
+import { setI18nLocale } from '../i18n.ts'
+import { readableError } from '../logic/format.ts'
 
 export type Tab =
   | 'home'

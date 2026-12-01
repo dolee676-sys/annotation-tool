@@ -1,9 +1,9 @@
-import { t } from '../i18n'
-import { ProviderForm } from './ProviderForm'
-import { ProviderList } from './ProviderList'
-import type { ProviderEditorState } from '../hooks/useCustomProviders'
-import type { TestState } from './ProviderCard'
-import type { AppState, SettingsPatch } from '../../../shared/types'
+import { t } from '../i18n.ts'
+import { ProviderForm } from './ProviderForm.tsx'
+import { ProviderList } from './ProviderList.tsx'
+import type { ProviderEditorState } from '../hooks/useCustomProviders.ts'
+import type { TestState } from './ProviderCard.tsx'
+import type { AppState, SettingsPatch } from '../../../shared/types.ts'
 
 interface AdvancedProvidersProps {
   state: AppState

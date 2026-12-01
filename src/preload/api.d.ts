@@ -21,7 +21,7 @@ import type {
   UpdateProgress,
   UpdateStatus,
   UsageSummary
-} from '../shared/types'
+} from '../shared/types.ts'
 
 export interface PanelReset {
   mode: 'annotate' | 'ask'

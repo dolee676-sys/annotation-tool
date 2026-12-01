@@ -117,6 +117,22 @@ const EN: Record<string, string> = {
   '编辑服务': 'Edit provider',
   '添加服务': 'Add provider',
   '取消': 'Cancel',
+  '执行': 'Run',
+  '执行项目编译脚本': 'Run project build script',
+  '执行项目编译': 'Run project build',
+  '将使用系统的 Maven/Gradle 编译该项目':
+    'The system Maven/Gradle will build this project.',
+  '该项目包含自己的 Maven/Gradle 启动脚本':
+    'This project contains its own Maven/Gradle launcher script',
+  '将执行：{command}\n项目目录：{cwd}\n\n只有在你信任这个项目时继续。':
+    'Command: {command}\nProject folder: {cwd}\n\nContinue only if you trust this project.',
+  '全盘诊断会发送项目资料': 'Full diagnosis sends project data',
+  '本次会把项目源码和配置发送到 {name}':
+    'This run will send project source and configuration to {name}',
+  '服务地址：{url}\n将发送源码、配置文件、依赖描述和编译输出；密码、令牌和私钥会尝试打码。\n\n只有在你信任该服务商时继续。':
+    'Service URL: {url}\nSource, configuration, dependency manifests, and build output will be sent. Passwords, tokens, and private keys are redacted when detected.\n\nContinue only if you trust this provider.',
+  '继续': 'Continue',
+  '已取消全盘诊断': 'Full diagnosis cancelled',
   '名称': 'Name',
   '例如 公司内网模型': 'e.g. Company internal model',
   '协议': 'Protocol',
@@ -333,6 +349,8 @@ const EN: Record<string, string> = {
   '系统提示词': 'System prompt',
   '解释深度': 'Explanation depth',
   '默认用于新的注解和提问': 'Default for new annotations and questions',
+  '简明只给结论和关键解释；标准按词义、语境和作用讲解。':
+    'Brief gives only the conclusion and key explanation; Standard explains meaning, context, and role.',
   '增强模式会读取更大范围的上下文（需开启「结合上下文」），并按「结论 → 语境 → 背景 → 作用 → 易误点 → 文中依据」讲解；更慢，也更费 token。面板上可随时一键切换当前会话。':
     'Deep mode reads a wider context (requires “With context”) and explains in six sections: conclusion → context → background → role → common misunderstanding → textual evidence. It is slower and uses more tokens. You can switch the current panel at any time.',
   '简明': 'Brief',
@@ -409,9 +427,20 @@ const EN: Record<string, string> = {
     'Whatever you write here is sent as-is; the app only adds selection/context/project boundary markers and a safety prefix. Leave blank to use the built-in programming debugging prompt (project material is still included).',
   '例如：你是一位资深技术专家。结合项目资料定位我的问题；先给结论，再指出漏配/报错的文件与行；不得编造 API、签名、默认值或版本行为。':
     'e.g. You are a senior technical expert. Use the project material to locate my problem; give the conclusion first, then the files/lines with missing config or errors; never invent APIs, signatures, defaults, or version behavior.',
+  '本次是提问：以用户的问题为中心直接回答；不要套用固定分节或模板，选中文字和项目资料只作为依据。':
+    'This is a question: answer it directly and center the answer on the user’s question. Do not use fixed sections or templates; the selected text and project material are evidence only.',
+  '默认智能检索：按问题挑相关代码；报错指向的文件会优先读取并带上行号，再补充导入/调用文件。配置和差异全量带上。':
+    'Smart retrieval selects code by the question; files named in errors are read first with line numbers, then imports/callers are added. Configuration and diffs are included in full.',
+  '普通注解和提问不扫描项目，只有报错、文件路径、代码实现、对照参考项目或顶部检查才读取；需要全部源码请用瞄准框全盘诊断。':
+    'Normal annotations and questions do not scan the project. Only errors, file paths, implementation questions, reference-project comparisons, or the top check buttons read project files. Use the crosshair full diagnosis when you need all source.',
+  '已输出部分': 'Already produced',
+  '请从断点继续，只输出剩余内容，不要重复已输出部分。':
+    'Continue from where you stopped. Output only the remaining content and do not repeat what you already produced.',
   '请直接输出最终回答，不要只输出思考过程；内容较长时优先保证完整。':
     'Return the final answer directly; do not output only your reasoning. If the answer is long, prioritize completeness.',
   '{count} 字': '{count} characters',
+  '建议保留 Markdown 约束；字数上限只影响简明/标准模式。':
+    'Keep Markdown constraints. The length cap applies to Brief/Standard.',
   '建议保留 Markdown 约束；字数上限只影响简明/标准模式，「增强」会自动放开。':
     'Keep Markdown constraints. The length cap applies to Brief/Standard; Deep relaxes it automatically.',
   '恢复默认': 'Reset to default',
@@ -591,8 +620,8 @@ const EN: Record<string, string> = {
   '已取消收藏': 'Favorite removed',
   '取词服务已重启': 'Selection service restarted',
   '下载更新失败': 'Update download failed',
-  '历史记录已有 {count} 条。\n\n将把最早的 {old} 条压缩成一份综合摘要，保留最近 {keep} 条原文。\n\n旧记录会被删除且不可恢复，建议先备份 history.jsonl。压缩会调用 AI，可能产生费用并需要一点时间。继续吗？':
-    'History has {count} records.\n\nCompress the earliest {old} records into a summary and keep the latest {keep} originals.\n\nOld records will be deleted permanently; back up history.jsonl first. Compression calls AI, may cost tokens, and may take a moment. Continue?',
+  '历史记录已有 {count} 条。\n\n将把最早的 {old} 条压缩成一份综合摘要，保留最近 {keep} 条原文。\n\n旧记录会被删除且不可恢复，建议先备份 history.jsonl。压缩会把旧记录内容发送给当前模型服务商，可能产生费用并需要一点时间。继续吗？':
+    'History has {count} records.\n\nCompress the earliest {old} records into a summary and keep the latest {keep} originals.\n\nOld records will be deleted permanently; back up history.jsonl first. Compression sends the old record content to the current model provider, may cost tokens, and may take a moment. Continue?',
   '正在准备历史记录…': 'Preparing history…',
   '压缩失败': 'Compression failed',
   '已压缩 {compressed} 条，保留最近 {kept} 条':
@@ -602,6 +631,8 @@ const EN: Record<string, string> = {
   '设置已在本次运行中生效，但写入磁盘失败：{error}':
     'Settings are active for this run, but saving to disk failed: {error}',
   'Base URL 不能为空': 'Base URL cannot be empty',
+  '云端服务必须使用 HTTPS；HTTP 只允许本机或内网地址':
+    'Cloud services must use HTTPS; HTTP is allowed only for local or private-network addresses.',
   'Base URL 必须以 http:// 或 https:// 开头':
     'Base URL must start with http:// or https://',
   '不支持的协议类型': 'Unsupported protocol',

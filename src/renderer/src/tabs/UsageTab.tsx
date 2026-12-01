@@ -1,9 +1,10 @@
+import { useState } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
-import type { UsageSummary } from '../../../shared/types'
-import { formatCny } from '../../../shared/pricing'
-import { t } from '../i18n'
-import { readableError } from '../logic/format'
-import { fmtNum, fmtTime } from '../logic/display'
+import type { UsageSummary } from '../../../shared/types.ts'
+import { formatCny } from '../../../shared/pricing.ts'
+import { t } from '../i18n.ts'
+import { readableError } from '../logic/format.ts'
+import { fmtNum, fmtTime } from '../logic/display.ts'
 
 interface UsageTabProps {
   active: boolean
@@ -22,6 +23,7 @@ export function UsageTab({
   refreshUsage,
   flash
 }: UsageTabProps): JSX.Element | null {
+  const [hoverDay, setHoverDay] = useState<string | null>(null)
   const clearUsage = async (): Promise<void> => {
     if (!window.confirm(t('确定清空本机用量记录？此操作不可恢复。'))) return
     try {
@@ -115,7 +117,16 @@ export function UsageTab({
                     className="chart-col"
                     key={day.date}
                     title={`${day.date} · ${fmtNum(day.tokens)} tokens · ${formatCny(day.cost)}`}
+                    onMouseEnter={() => setHoverDay(day.date)}
+                    onMouseLeave={() => setHoverDay(null)}
                   >
+                    {hoverDay === day.date && (
+                      <div className="chart-tooltip" role="tooltip">
+                        <strong>{day.date}</strong>
+                        <span>{t('花费')} {formatCny(day.cost)}</span>
+                        <span>{fmtNum(day.tokens)} tokens · {t('{count} 次', { count: day.requests })}</span>
+                      </div>
+                    )}
                     <div className="chart-bar-wrap">
                       <div
                         className="chart-bar"

@@ -1,7 +1,7 @@
-import type { ProviderView, SettingsView } from '../../../shared/types'
-import { modelDisplayName } from '../../../shared/modelCatalog'
-import { t } from '../i18n'
-import { MultiplierBadge } from './MultiplierBadge'
+import type { ProviderView, SettingsView } from '../../../shared/types.ts'
+import { modelDisplayName } from '../../../shared/modelCatalog.ts'
+import { t } from '../i18n.ts'
+import { MultiplierBadge } from './MultiplierBadge.tsx'
 
 interface ActiveProviderCardProps {
   activeLabel: string

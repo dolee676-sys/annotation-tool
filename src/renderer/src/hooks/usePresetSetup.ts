@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { AppState } from '../../../shared/types'
-import { PROVIDER_PRESETS, presetById, presetName } from '../../../shared/presets'
-import { modelDisplayName } from '../../../shared/modelCatalog'
-import { t } from '../i18n'
-import { readableError } from '../logic/format'
+import type { AppState } from '../../../shared/types.ts'
+import { PROVIDER_PRESETS, presetById, presetName } from '../../../shared/presets.ts'
+import { modelDisplayName } from '../../../shared/modelCatalog.ts'
+import { t } from '../i18n.ts'
+import { readableError } from '../logic/format.ts'
 
 export function usePresetSetup(
   state: AppState,

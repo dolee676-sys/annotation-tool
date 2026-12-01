@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
-import type { AppState, SettingsPatch } from '../../../shared/types'
-import { DEFAULT_PROMPT, DEFAULT_PROMPT_EN } from '../../../shared/types'
-import { ANSWER_DEPTHS } from '../../../shared/settingsSchema'
-import { t } from '../i18n'
-import { promptForLocale } from '../logic/format'
+import type { AppState, SettingsPatch } from '../../../shared/types.ts'
+import { DEFAULT_PROMPT, DEFAULT_PROMPT_EN } from '../../../shared/types.ts'
+import { ANSWER_DEPTHS } from '../../../shared/settingsSchema.ts'
+import { t } from '../i18n.ts'
+import { promptForLocale } from '../logic/format.ts'
 
 interface PromptTabProps {
   active: boolean
@@ -62,7 +62,7 @@ export function PromptTab({ active, state, patch, flash }: PromptTabProps): JSX.
           <span className="muted">{t('默认用于新的注解和提问')}</span>
         </div>
         <p className="muted">
-          {t('增强模式会读取更大范围的上下文（需开启「结合上下文」），并按「结论 → 语境 → 背景 → 作用 → 易误点 → 文中依据」讲解；更慢，也更费 token。面板上可随时一键切换当前会话。')}
+          {t('简明只给结论和关键解释；标准按词义、语境和作用讲解。')}
         </p>
         <div className="depth-options">
           {ANSWER_DEPTHS.map((value) => (
@@ -74,15 +74,11 @@ export function PromptTab({ active, state, patch, flash }: PromptTabProps): JSX.
               aria-pressed={settings.answerDepth === value}
               onClick={() => void patch({ answerDepth: value })}
             >
-              <strong>
-                {value === 'brief' ? t('简明') : value === 'standard' ? t('标准') : t('增强')}
-              </strong>
+              <strong>{value === 'brief' ? t('简明') : t('标准')}</strong>
               <span>
                 {value === 'brief'
                   ? t('只给结论和关键解释，约 150 字。')
-                  : value === 'standard'
-                    ? t('词义 → 语境 → 作用，约 300 字。')
-                    : t('扩大上下文，六段式深解，约 500–800 字。')}
+                  : t('词义 → 语境 → 作用，约 300 字。')}
               </span>
             </button>
           ))}
@@ -105,7 +101,7 @@ export function PromptTab({ active, state, patch, flash }: PromptTabProps): JSX.
         />
         <div className="prompt-foot">
           <span className="muted">
-            {t('建议保留 Markdown 约束；字数上限只影响简明/标准模式，「增强」会自动放开。')}
+            {t('建议保留 Markdown 约束；字数上限只影响简明/标准模式。')}
           </span>
           <div className="head-actions">
             <button

@@ -1,4 +1,4 @@
-import type { Locale } from './i18n'
+import type { Locale } from './i18n.ts'
 import type {
   AnswerDepth,
   DetectedApp,
@@ -6,7 +6,7 @@ import type {
   ProjectMode,
   SettingsPatch,
   SettingsView
-} from './settingsSchema'
+} from './settingsSchema.ts'
 
 export type {
   AnswerDepth,
@@ -15,7 +15,7 @@ export type {
   ProjectMode,
   SettingsPatch,
   SettingsView
-} from './settingsSchema'
+} from './settingsSchema.ts'
 export { DEFAULT_PROMPT, DEFAULT_PROMPT_EN } from './prompts.ts'
 
 export type ProviderKind = 'ollama' | 'openai'

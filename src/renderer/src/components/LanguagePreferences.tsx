@@ -1,5 +1,5 @@
-import type { AppState, SettingsPatch, SettingsView } from '../../../shared/types'
-import { t } from '../i18n'
+import type { AppState, SettingsPatch, SettingsView } from '../../../shared/types.ts'
+import { t } from '../i18n.ts'
 
 interface LanguagePreferencesProps {
   locale: AppState['locale']

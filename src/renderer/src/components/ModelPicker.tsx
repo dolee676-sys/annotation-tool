@@ -1,10 +1,10 @@
-import type { ProviderView } from '../../../shared/types'
-import type { ProviderPreset } from '../../../shared/presets'
-import type { ModelGroup } from '../../../shared/modelCatalog'
-import { groupQwenModels, modelDisplayName } from '../../../shared/modelCatalog'
-import { usageMultiplier } from '../../../shared/pricing'
-import { t } from '../i18n'
-import { multiplierSuffix } from '../logic/display'
+import type { ProviderView } from '../../../shared/types.ts'
+import type { ProviderPreset } from '../../../shared/presets.ts'
+import type { ModelGroup } from '../../../shared/modelCatalog.ts'
+import { groupQwenModels, modelDisplayName } from '../../../shared/modelCatalog.ts'
+import { usageMultiplier } from '../../../shared/pricing.ts'
+import { t } from '../i18n.ts'
+import { multiplierSuffix } from '../logic/display.ts'
 
 const MODEL_GROUP_LABELS: Record<ModelGroup, string> = {
   recommended: '推荐（按注解/问答效果排序）',

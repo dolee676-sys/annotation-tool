@@ -1,6 +1,6 @@
-import type { AppState, SettingsPatch } from '../../../shared/types'
-import { t } from '../i18n'
-import type { Tab } from '../hooks/useAppState'
+import type { AppState, SettingsPatch } from '../../../shared/types.ts'
+import { t } from '../i18n.ts'
+import type { Tab } from '../hooks/useAppState.ts'
 
 interface HomeTabProps {
   active: boolean

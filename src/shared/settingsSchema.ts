@@ -1,4 +1,4 @@
-import type { AnswerLanguageSetting, LanguageSetting } from './i18n'
+import type { AnswerLanguageSetting, LanguageSetting } from './i18n.ts'
 import { DEFAULT_PROMPT } from './prompts.ts'
 
 export type AnswerDepth = 'brief' | 'standard' | 'deep'
@@ -57,13 +57,13 @@ export const settingDefinitions = {
   prompt: defineSetting(DEFAULT_PROMPT, (value, fallback) =>
     text(value, fallback, Number.MAX_SAFE_INTEGER, false)
   ),
-  answerDepth: enumSetting<AnswerDepth>('standard', ['brief', 'standard', 'deep']),
+  answerDepth: enumSetting<AnswerDepth>('standard', ['brief', 'standard']),
   domainMode: enumSetting<DomainMode>('general', ['general', 'programming']),
   programmingPrompt: defineSetting('', (value, fallback) => text(value, fallback, 12000)),
   currentProjectPath: defineSetting('', (value, fallback) => text(value, fallback, 500)),
   referenceProjectPath: defineSetting('', (value, fallback) => text(value, fallback, 500)),
   projectInclude: defineSetting<string[]>([], (value, fallback) => stringList(value, fallback, 200)),
-  projectMode: enumSetting<ProjectMode>('retrieve', ['retrieve', 'all']),
+  projectMode: enumSetting<ProjectMode>('retrieve', ['retrieve']),
   fullProjectDiagnosis: defineSetting(false, (value, fallback) =>
     typeof value === 'boolean' ? value : fallback
   ),

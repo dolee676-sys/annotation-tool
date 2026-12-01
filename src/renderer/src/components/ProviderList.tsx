@@ -1,8 +1,8 @@
-import type { AppState, SettingsPatch } from '../../../shared/types'
-import { t } from '../i18n'
-import { readableError } from '../logic/format'
-import { ProviderCard, type TestState } from './ProviderCard'
-import type { ProviderEditorState } from '../hooks/useCustomProviders'
+import type { AppState, SettingsPatch } from '../../../shared/types.ts'
+import { t } from '../i18n.ts'
+import { readableError } from '../logic/format.ts'
+import { ProviderCard, type TestState } from './ProviderCard.tsx'
+import type { ProviderEditorState } from '../hooks/useCustomProviders.ts'
 
 interface ProviderListProps {
   state: AppState

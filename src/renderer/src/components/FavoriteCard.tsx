@@ -1,10 +1,9 @@
-import DOMPurify from 'dompurify'
-import { marked } from '../logic/markdown'
 import { useMemo, useState } from 'react'
-import type { FavoriteRecord } from '../../../shared/types'
-import { formatCny } from '../../../shared/pricing'
-import { t } from '../i18n'
-import { fmtTime } from '../logic/display'
+import type { FavoriteRecord } from '../../../shared/types.ts'
+import { formatCny } from '../../../shared/pricing.ts'
+import { t } from '../i18n.ts'
+import { fmtTime } from '../logic/display.ts'
+import { sanitizeMarkdown } from '../logic/markdown.ts'
 
 export function FavoriteCard({
   favorite,
@@ -24,7 +23,7 @@ export function FavoriteCard({
     () =>
       turns.map((turn) => ({
         ...turn,
-        html: DOMPurify.sanitize(marked.parse(turn.answer) as string)
+        html: sanitizeMarkdown(turn.answer)
       })),
     [turns]
   )

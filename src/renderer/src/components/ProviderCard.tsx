@@ -1,9 +1,9 @@
-import type { ProviderView } from '../../../shared/types'
-import { presetById } from '../../../shared/presets'
-import { usageMultiplier } from '../../../shared/pricing'
-import { modelDisplayName } from '../../../shared/modelCatalog'
-import { t } from '../i18n'
-import { MultiplierBadge } from './MultiplierBadge'
+import type { ProviderView } from '../../../shared/types.ts'
+import { presetById } from '../../../shared/presets.ts'
+import { usageMultiplier } from '../../../shared/pricing.ts'
+import { modelDisplayName } from '../../../shared/modelCatalog.ts'
+import { t } from '../i18n.ts'
+import { MultiplierBadge } from './MultiplierBadge.tsx'
 
 export interface TestState {
   loading?: boolean

@@ -1,11 +1,11 @@
 import { useCallback, useMemo, useState } from 'react'
-import type { AppEntry, AppState, SettingsPatch } from '../../../shared/types'
-import { isLocalAddress } from '../../../shared/presets'
-import { t } from '../i18n'
-import type { Tab } from '../hooks/useAppState'
-import { useActivationEffect } from '../hooks/useActivationEffect'
-import { normalizeAppName } from '../../../shared/appNames'
-import { relativeTime } from '../logic/display'
+import type { AppEntry, AppState, SettingsPatch } from '../../../shared/types.ts'
+import { isLocalAddress } from '../../../shared/presets.ts'
+import { t } from '../i18n.ts'
+import type { Tab } from '../hooks/useAppState.ts'
+import { useActivationEffect } from '../hooks/useActivationEffect.ts'
+import { normalizeAppName } from '../../../shared/appNames.ts'
+import { relativeTime } from '../logic/display.ts'
 
 interface AppRow {
   key: string

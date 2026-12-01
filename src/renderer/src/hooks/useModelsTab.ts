@@ -1,9 +1,9 @@
-import type { AppState } from '../../../shared/types'
-import { isLocalAddress, presetById, presetDisplayName } from '../../../shared/presets'
-import { usageMultiplier } from '../../../shared/pricing'
-import { t } from '../i18n'
-import { useCustomProviders } from './useCustomProviders'
-import { usePresetSetup } from './usePresetSetup'
+import type { AppState } from '../../../shared/types.ts'
+import { isLocalAddress, presetById, presetDisplayName } from '../../../shared/presets.ts'
+import { usageMultiplier } from '../../../shared/pricing.ts'
+import { t } from '../i18n.ts'
+import { useCustomProviders } from './useCustomProviders.ts'
+import { usePresetSetup } from './usePresetSetup.ts'
 
 export function useModelsTab(
   state: AppState,

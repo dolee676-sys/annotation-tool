@@ -1,8 +1,8 @@
 import type { Dispatch, SetStateAction } from 'react'
-import type { FavoriteRecord } from '../../../shared/types'
-import { t } from '../i18n'
-import { readableError } from '../logic/format'
-import { FavoriteCard } from '../components/FavoriteCard'
+import type { FavoriteRecord } from '../../../shared/types.ts'
+import { t } from '../i18n.ts'
+import { readableError } from '../logic/format.ts'
+import { FavoriteCard } from '../components/FavoriteCard.tsx'
 
 interface FavoritesTabProps {
   active: boolean

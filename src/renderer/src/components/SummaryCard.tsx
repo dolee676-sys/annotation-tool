@@ -1,16 +1,12 @@
-import DOMPurify from 'dompurify'
-import { marked } from '../logic/markdown'
 import { useMemo, useState } from 'react'
-import type { HistorySummary } from '../../../shared/types'
-import { formatCny } from '../../../shared/pricing'
-import { t } from '../i18n'
-import { fmtTime } from '../logic/display'
+import type { HistorySummary } from '../../../shared/types.ts'
+import { formatCny } from '../../../shared/pricing.ts'
+import { t } from '../i18n.ts'
+import { fmtTime } from '../logic/display.ts'
+import { sanitizeMarkdown } from '../logic/markdown.ts'
 
 export function SummaryCard({ summary }: { summary: HistorySummary }): JSX.Element {
-  const html = useMemo(
-    () => DOMPurify.sanitize(marked.parse(summary.summary) as string),
-    [summary.summary]
-  )
+  const html = useMemo(() => sanitizeMarkdown(summary.summary), [summary.summary])
   const [copied, setCopied] = useState(false)
 
   const copy = async (): Promise<void> => {

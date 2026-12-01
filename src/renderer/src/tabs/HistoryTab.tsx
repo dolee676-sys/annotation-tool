@@ -1,4 +1,4 @@
-import DOMPurify from 'dompurify'
+import { sanitizeMarkdown } from '../logic/markdown.ts'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MutableRefObject } from 'react'
 import type {
@@ -7,16 +7,15 @@ import type {
   HistoryRecord,
   HistorySummary,
   SettingsPatch
-} from '../../../shared/types'
-import { HISTORY_KEEP_RECENT, HISTORY_LIMIT } from '../../../shared/types'
-import { formatCny } from '../../../shared/pricing'
-import { t } from '../i18n'
-import type { Tab } from '../hooks/useAppState'
-import { useActivationEffect } from '../hooks/useActivationEffect'
-import { SummaryCard } from '../components/SummaryCard'
-import { historyThreadKey, readableError } from '../logic/format'
-import { fmtTime } from '../logic/display'
-import { marked } from '../logic/markdown'
+} from '../../../shared/types.ts'
+import { HISTORY_KEEP_RECENT, HISTORY_LIMIT } from '../../../shared/types.ts'
+import { formatCny } from '../../../shared/pricing.ts'
+import { t } from '../i18n.ts'
+import type { Tab } from '../hooks/useAppState.ts'
+import { useActivationEffect } from '../hooks/useActivationEffect.ts'
+import { SummaryCard } from '../components/SummaryCard.tsx'
+import { historyThreadKey, readableError } from '../logic/format.ts'
+import { fmtTime } from '../logic/display.ts'
 
 interface CompressState {
   busy: boolean
@@ -203,7 +202,7 @@ export function HistoryTab({
     if (count < HISTORY_LIMIT) return
     const compressible = count - HISTORY_KEEP_RECENT
     const confirmed = window.confirm(
-      t('历史记录已有 {count} 条。\n\n将把最早的 {old} 条压缩成一份综合摘要，保留最近 {keep} 条原文。\n\n旧记录会被删除且不可恢复，建议先备份 history.jsonl。压缩会调用 AI，可能产生费用并需要一点时间。继续吗？', {
+      t('历史记录已有 {count} 条。\n\n将把最早的 {old} 条压缩成一份综合摘要，保留最近 {keep} 条原文。\n\n旧记录会被删除且不可恢复，建议先备份 history.jsonl。压缩会把旧记录内容发送给当前模型服务商，可能产生费用并需要一点时间。继续吗？', {
         count,
         old: compressible,
         keep: HISTORY_KEEP_RECENT
@@ -460,7 +459,7 @@ export function HistoryTab({
                     <div
                       className="history-answer markdown"
                       dangerouslySetInnerHTML={{
-                        __html: DOMPurify.sanitize(marked.parse(record.answer) as string)
+                        __html: sanitizeMarkdown(record.answer)
                       }}
                     />
                     <div className="history-foot">

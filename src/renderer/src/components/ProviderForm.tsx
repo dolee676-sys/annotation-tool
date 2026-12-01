@@ -1,6 +1,6 @@
-import type { ProviderKind } from '../../../shared/types'
-import { t } from '../i18n'
-import type { ProviderEditorState } from '../hooks/useCustomProviders'
+import type { ProviderKind } from '../../../shared/types.ts'
+import { t } from '../i18n.ts'
+import type { ProviderEditorState } from '../hooks/useCustomProviders.ts'
 
 interface ProviderFormProps {
   editor: ProviderEditorState

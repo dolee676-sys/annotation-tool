@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react'
-import type { FavoriteRecord } from '../../../shared/types'
-import { readableError } from '../logic/format'
-import type { Tab } from './useAppState'
+import type { FavoriteRecord } from '../../../shared/types.ts'
+import { readableError } from '../logic/format.ts'
+import type { Tab } from './useAppState.ts'
 
 export interface FavoritesApi {
   favorites: FavoriteRecord[] | null

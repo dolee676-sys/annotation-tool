@@ -1,6 +1,6 @@
-import { formatUsageMultiplier } from '../../../shared/pricing'
-import { t } from '../i18n'
-import { multiplierTone } from '../logic/format'
+import { formatUsageMultiplier } from '../../../shared/pricing.ts'
+import { t } from '../i18n.ts'
+import { multiplierTone } from '../logic/format.ts'
 
 export function MultiplierBadge({ value }: { value: number | null }): JSX.Element | null {
   if (value === null) {
