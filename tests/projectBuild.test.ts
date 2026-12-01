@@ -14,6 +14,32 @@ function tempDir(): string {
   return mkdtempSync(join(tmpdir(), 'zhujie-build-test-'))
 }
 
+/**
+ * 删临时目录。
+ *
+ * 为什么自己写重试而不是用 rmSync 的 maxRetries：这些用例会 spawn PowerShell 跑
+ * mvnw.cmd/gradlew.bat，子进程「已终止」不等于「句柄已释放」——Windows 上目录句柄
+ * 回收有延迟，紧接着 rm 会偶发 `EBUSY: resource busy or locked`。
+ *
+ * 而 rmSync 的 maxRetries 在部分环境里不起作用（实测：带沙箱安全删除 shim 的
+ * Node 运行时会忽略它，错误仍从 rmdirSync 直接抛出）。所以这里自己做退避重试，
+ * 不依赖运行时的实现细节。
+ *
+ * 必须是同步的：调用点在 finally 里，改成 async 会漏掉清理。
+ */
+function cleanup(dir: string): void {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    try {
+      rmSync(dir, { recursive: true, force: true })
+      return
+    } catch (error) {
+      if (attempt === 19) throw error
+      // 同步等待，避免空转烧 CPU
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100)
+    }
+  }
+}
+
 function writeFakeMavenWrapper(root: string, body: string, unixBody: string): void {
   writeFileSync(join(root, 'mvnw.cmd'), `@echo off\r\n${body}\r\nexit /b 1\r\n`, 'utf8')
   writeFileSync(join(root, 'mvnw'), `#!/bin/sh\n${unixBody}\nexit 1\n`, 'utf8')
@@ -55,7 +81,7 @@ test('构建识别：优先 Maven/Gradle wrapper，其次系统命令', () => {
     assert.equal(detectProjectBuild(plain), null)
     assert.equal(detectProjectBuild(''), null)
   } finally {
-    rmSync(base, { recursive: true, force: true })
+    cleanup(base)
   }
 })
 
@@ -68,7 +94,7 @@ test('未识别构建系统时明确跳过编译', async () => {
     assert.equal(result.success, false)
     assert.match(result.output, /未识别到 Maven 或 Gradle/)
   } finally {
-    rmSync(root, { recursive: true, force: true })
+    cleanup(root)
   }
 })
 
@@ -89,7 +115,7 @@ test('编译失败保留完整 stdout/stderr 和退出码', async () => {
     assert.match(result.output, /second diagnostic line/)
     assert.match(result.error ?? '', /退出码：1/)
   } finally {
-    rmSync(root, { recursive: true, force: true })
+    cleanup(root)
   }
 })
 
@@ -110,7 +136,7 @@ test('项目 wrapper 未确认时不执行', async () => {
     assert.match(result.output, /已取消/)
     assert.doesNotMatch(result.output, /SHOULD_NOT_RUN/)
   } finally {
-    rmSync(root, { recursive: true, force: true })
+    cleanup(root)
   }
 })
 
@@ -137,7 +163,7 @@ test('编译中途取消会停止进程且不会输出后续结果', async () =>
     assert.ok(Date.now() - started < 5000)
   } finally {
     await new Promise((resolve) => setTimeout(resolve, 1500))
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
+    cleanup(root)
   }
 })
 
@@ -175,7 +201,7 @@ test('系统 mvn 项目也要先确认，取消时不执行', async () => {
     assert.equal(existsSync(join(project, 'marker.txt')), true)
   } finally {
     process.env.PATH = oldPath
-    rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+    cleanup(base)
   }
 })
 
@@ -194,7 +220,7 @@ test('系统 mvn/gradle 只在 PATH 里解析，项目内的同名脚本不会�
     writeFileSync(realMvn, '@echo off\r\n', 'utf8')
     assert.equal(resolveBuildCommand('mvn', project, env).command, realMvn)
   } finally {
-    rmSync(base, { recursive: true, force: true })
+    cleanup(base)
   }
 })
 
@@ -205,6 +231,6 @@ test('wrapper 使用项目内的绝对路径，不按 PATH 解析', () => {
     assert.equal(resolveBuildCommand('mvnw.cmd', base).command, join(base, 'mvnw.cmd'))
     assert.equal(resolveBuildCommand('gradlew', base).command, join(base, 'gradlew'))
   } finally {
-    rmSync(base, { recursive: true, force: true })
+    cleanup(base)
   }
 })
