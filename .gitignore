@@ -9,7 +9,9 @@ dev.log
 selftest/run.log
 selftest/result.json
 *.tsbuildinfo
-selftest/about.png
+# 自测截图是构建产物，每跑一次 selftest 就变一次（16 张约 3MB），不进版本库。
+# 需要看界面时本地跑 npm run selftest 生成即可。
+selftest/*.png
 AGENTS.md
 TRAE_TESTER.md
 LEAD_TO_TRAE.md
@@ -18,6 +20,7 @@ WORKBUDDY_RULES.md
 LEAD_TO_WORKBUDDY.md
 WORKBUDDY_TO_LEAD.md
 AGENT_AUTOMATION_STATE.md
+HANDOVER_TO_WORKBUDDY.md
 TRAE_TO_QODER.md
 .workbuddy/
 .brooks-lint-history.json
