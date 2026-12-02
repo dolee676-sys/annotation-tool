@@ -261,10 +261,98 @@ export async function runGuiAcceptance(deps: GuiAcceptanceDeps): Promise<void> {
     )
     log('SELFTEST_GUI_FOLLOWUP_CHEAP ok')
 
+    // 诊断领域切换：先等待按钮可用，再记录点击前的 domain 与按钮状态，以有上限的轮询区分「点击未生效」与「IPC/渲染变慢」。
+    // 按钮 enabled ⇔ renderer busy=false ⇔ 主进程 a.pending 已清，此时 click 才不会被 setPanelDomain 静默拒绝。
+    type DomainButtonState = {
+      existed: boolean
+      disabled: boolean | null
+      ariaPressed: string | null
+      className: string | null
+    }
+    const readDomainButtonExpr = `(() => {
+      const button = document.querySelector('.icon-btn.domain')
+      if (!button) return { existed: false, disabled: null, ariaPressed: null, className: null }
+      return {
+        existed: true,
+        disabled: button.disabled === true,
+        ariaPressed: button.getAttribute('aria-pressed'),
+        className: button.className
+      }
+    })()`
+
+    let domainWaitEnabled = false
+    let domainWaitLast: DomainButtonState = {
+      existed: false,
+      disabled: null,
+      ariaPressed: null,
+      className: null
+    }
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const state = (await panelEval(windows, readDomainButtonExpr)) as DomainButtonState
+      domainWaitLast = state
+      log(
+        `SELFTEST_GUI_DOMAIN_WAIT_ENABLED ${JSON.stringify({ attempt, existed: state.existed, disabled: state.disabled })}`
+      )
+      if (state.existed && state.disabled === false) {
+        domainWaitEnabled = true
+        break
+      }
+      await sleep(100)
+    }
+    if (!domainWaitEnabled) {
+      log(
+        `SELFTEST_GUI_DOMAIN_DIAG ${JSON.stringify({
+          waitedEnabled: false,
+          existed: domainWaitLast.existed,
+          disabled: domainWaitLast.disabled,
+          ariaPressed: domainWaitLast.ariaPressed,
+          className: domainWaitLast.className
+        })}`
+      )
+      throw new Error(
+        `GUI 验收失败：等待领域按钮可用超时（existed=${domainWaitLast.existed} disabled=${domainWaitLast.disabled} ariaPressed=${domainWaitLast.ariaPressed}）`
+      )
+    }
+
+    const domainBefore = getActiveAnnotation()?.domain
+    const domainButtonBefore = (await panelEval(windows, readDomainButtonExpr)) as DomainButtonState
+    log(
+      `SELFTEST_GUI_DOMAIN_BEFORE ${JSON.stringify({ domain: domainBefore ?? null, ...domainButtonBefore })}`
+    )
+
     await panelEval(windows, `document.querySelector('.icon-btn.domain')?.click()`)
-    await sleep(200)
-    const afterDomain = getActiveAnnotation()
+    const domainPollStart = Date.now()
+    let afterDomain = getActiveAnnotation()
+    let domainElapsedMs = 0
+    log(
+      `SELFTEST_GUI_DOMAIN_POLL ${JSON.stringify({ attempt: 0, elapsedMs: 0, domain: afterDomain?.domain ?? null })}`
+    )
+    for (let attempt = 1; attempt <= 20 && afterDomain?.domain !== 'general'; attempt += 1) {
+      await sleep(100)
+      domainElapsedMs = Date.now() - domainPollStart
+      afterDomain = getActiveAnnotation()
+      log(
+        `SELFTEST_GUI_DOMAIN_POLL ${JSON.stringify({ attempt, elapsedMs: domainElapsedMs, domain: afterDomain?.domain ?? null })}`
+      )
+    }
+    log(
+      `SELFTEST_GUI_DOMAIN_DIAG ${JSON.stringify({
+        before: domainBefore ?? null,
+        after: afterDomain?.domain ?? null,
+        elapsedMs: domainElapsedMs,
+        buttonExisted: domainButtonBefore.existed,
+        buttonDisabled: domainButtonBefore.disabled,
+        ariaPressed: domainButtonBefore.ariaPressed
+      })}`
+    )
     assert(afterDomain?.domain === 'general', '切换领域失败')
+    // 防假绿复查：上次固定 200ms 断言失败，需确认 general 不是仅在轮询瞬间成立。
+    await sleep(200)
+    const domainAfter200Ms = getActiveAnnotation()?.domain
+    log(
+      `SELFTEST_GUI_DOMAIN_STABILITY ${JSON.stringify({ atPoll: afterDomain?.domain ?? null, after200Ms: domainAfter200Ms ?? null })}`
+    )
+    assert(domainAfter200Ms === 'general', '切换领域后 200ms 内 domain 被回滚')
     log(`SELFTEST_GUI_TURNS ${JSON.stringify({ step: 'domain', turns: afterDomain?.turns.length })}`)
     await askAndWait('再具体说说')
     log(`SELFTEST_GUI_TURNS ${JSON.stringify({ step: 'followup', turns: getActiveAnnotation()?.turns.length })}`)
