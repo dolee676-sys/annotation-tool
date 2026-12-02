@@ -35,3 +35,6 @@ build/latest.json
 # Android tablet build
 android-tablet/build/
 android-tablet/keystore/
+
+# 本地临时产物：性能测量脚本、一次性实验代码，一律不进版本库
+.tmp-measure/
