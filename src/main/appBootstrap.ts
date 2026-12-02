@@ -12,6 +12,12 @@
  *
  * 搬运原则：逐行对照原 `index.ts`，除把模块级变量改成闭包、把外部依赖改成参数外，
  * **逻辑与执行顺序零改动**。任何顺序变化都可能在启动阶段产生竞态。
+ *
+ * 职责拆分（只迁实现，不改行为）：三块自包含的职责迁到了叶子模块，
+ * 依赖方向单向（本文件引用它们，它们不回头引用本文件）：
+ * - `appBootstrapIpc.ts`：IPC 来源校验与信任包装（安全闸门，单点强制）
+ * - `appBootstrapUpdatePrompt.ts`：更新提示（通知/对话框分支 + 版本去重）
+ * - `appBootstrapStartupTasks.ts`：ready 后的启动任务（本地模型补拉）
  */
 
 /** 这里只写用到的字段，避免把整个 Electron 类型面拖进来。 */
@@ -21,6 +27,9 @@ import type { AppState, ProviderView, SettingsView } from '../shared/types.ts'
 import type { StoredSettings } from './settings.ts'
 import type { Locale } from '../shared/i18n.ts'
 import { buildAppState } from './appLogic.ts'
+import { createTrustedHandle } from './appBootstrapIpc.ts'
+import { createUpdatePrompt } from './appBootstrapUpdatePrompt.ts'
+import { refreshLocalModels } from './appBootstrapStartupTasks.ts'
 
 export interface AppLike {
   getPath(name: string): string
@@ -239,7 +248,6 @@ export function createApp(deps: AppBootstrapDeps): AppInstance {
   let windows: WindowManagerLike | null = null
   let selection: SelectionLike | null = null
   let updater: UpdaterLike | null = null
-  const promptedUpdates = new Set<string>()
 
   function uiLocale(): Locale {
     return deps.resolveLocale(settings?.get().language ?? 'system', app.getLocale())
@@ -269,39 +277,16 @@ export function createApp(deps: AppBootstrapDeps): AppInstance {
     windows?.broadcast('state:changed', state())
   }
 
-  function promptUpdateDownload(latest: string): void {
-    if (promptedUpdates.has(latest)) return
-    promptedUpdates.add(latest)
-    const settingsWindow = windows?.settings ?? null
-    const visible = Boolean(
-      settingsWindow && !settingsWindow.isDestroyed() && settingsWindow.isVisible()
-    )
-    if (!visible) {
-      if (deps.notification.isSupported()) {
-        const note = new deps.notification({
-          title: mt('发现新版本 v{version}', { version: latest }),
-          body: mt('点此打开设置，下载并安装更新。')
-        })
-        note.on('click', () => windows?.openSettings())
-        note.show()
-      }
-      return
-    }
-
-    const options: Record<string, unknown> = {
-      type: 'info',
-      title: mt('发现新版本'),
-      message: mt('发现新版本 v{version}', { version: latest }),
-      detail: mt('是否现在下载？下载完成后需要重启安装，配置和历史会保留。'),
-      buttons: [mt('下载更新'), mt('稍后')],
-      defaultId: 0,
-      cancelId: 1,
-      noLink: true
-    }
-    void deps.dialog.showMessageBox(settingsWindow, options).then((result) => {
-      if (result.response === 0) void updater?.download()
-    })
-  }
+  /** 更新提示（去重、通知/对话框分支）已迁到 appBootstrapUpdatePrompt.ts。 */
+  const promptUpdateDownload = createUpdatePrompt(
+    {
+      settingsWindow: () => windows?.settings ?? null,
+      openSettings: () => windows?.openSettings(),
+      download: () => void updater?.download(),
+      mt
+    },
+    { dialog: deps.dialog, notification: deps.notification }
+  )
 
   function setEnabled(enabled: boolean): void {
     settings?.update({ enabled })
@@ -329,22 +314,16 @@ export function createApp(deps: AppBootstrapDeps): AppInstance {
     }
   }
 
-  function assertTrustedSender(event: IpcInvokeEvent): void {
-    const url = event.senderFrame?.url ?? ''
-    const trusted = deps.isTrustedRendererUrl(
-      url,
-      deps.rendererFileUrl(join(deps.execDir, '../renderer/index.html')),
-      env['ELECTRON_RENDERER_URL']
-    )
-    if (!trusted) throw new Error('拒绝来自不可信页面的请求')
-  }
-
-  const handle: HandleLike = (channel, listener) => {
-    deps.ipcMain.handle(channel, (event, ...args) => {
-      assertTrustedSender(event)
-      return listener(event, ...args)
-    })
-  }
+  /** 来源校验与信任包装已迁到 appBootstrapIpc.ts；所有应用 IPC 必须经这里注册。 */
+  const handle: HandleLike = createTrustedHandle(
+    {
+      ipcMain: deps.ipcMain,
+      rendererFileUrl: deps.rendererFileUrl,
+      isTrustedRendererUrl: deps.isTrustedRendererUrl
+    },
+    env,
+    deps.execDir
+  )
 
   function ensureSettingsSaved(): void {
     if (!settings?.flush()) {
@@ -470,28 +449,6 @@ export function createApp(deps: AppBootstrapDeps): AppInstance {
     deps.onServicesReady?.(instance)
   }
 
-  async function refreshLocalModels(): Promise<void> {
-    if (!settings) return
-    let changed = false
-    for (const provider of settings.get().providers) {
-      if (provider.models.length > 0) continue
-      if (!deps.isLocalBaseUrl(provider.baseUrl)) continue
-      try {
-        const models = await deps.listModels(provider, settings.apiKey(provider.id), 2500)
-        if (models.length > 0) {
-          settings.setModels(provider.id, models)
-          if (!settings.get().defaultModel) {
-            settings.update({ defaultProviderId: provider.id, defaultModel: models[0] })
-          }
-          changed = true
-        }
-      } catch {
-        /* local service not running yet */
-      }
-    }
-    if (changed) broadcastState()
-  }
-
   function run(): void {
     if (isSelftest) {
       const dir = join(app.getPath('temp'), 'zhujie-selftest')
@@ -538,7 +495,17 @@ export function createApp(deps: AppBootstrapDeps): AppInstance {
       const needsSetup = !settings?.get().defaultModel
       const autoOpen = !argv.includes('--hidden') && needsSetup
       if (explicitSettings || autoOpen) windows?.openSettings()
-      setTimeout(() => void refreshLocalModels(), 800)
+      // 本地模型补拉已迁到 appBootstrapStartupTasks.ts；800ms 是给本地
+      // 推理服务留的启动余量，改动前先看那边的测试。
+      setTimeout(
+        () =>
+          void refreshLocalModels(
+            settings,
+            { listModels: deps.listModels, isLocalBaseUrl: deps.isLocalBaseUrl },
+            broadcastState
+          ),
+        800
+      )
       if (settings?.get().checkUpdatesOnStartup && updater?.getStatus().phase !== 'error') {
         setTimeout(() => void updater?.check(), 6000)
       }
