@@ -1,232 +1,38 @@
-import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
-import { readdir, stat } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import type { ProjectIndexInfo } from '../shared/types.ts'
+/**
+ * Project-context orchestration layer.
+ *
+ * Low-level concerns live in five leaf modules; this file keeps the original
+ * assembly order, constants, prompts and output strings verbatim.
+ */
 
-const MAX_FILES = 4000
-const MAX_FILE_BYTES = 300 * 1024
+import { basename, isAbsolute, relative, resolve, sep } from 'node:path'
+import type { ProjectIndexInfo } from '../shared/types.ts'
+import {
+  isDirectory,
+  isTextProjectFile,
+  MAX_FILE_BYTES,
+  MAX_FILES,
+  pauseForCancellation,
+  readSafe,
+  safeProjectFile,
+  walk,
+  type PFile
+} from './projectScan.ts'
+import { cachedRead, hash, numberedLines, tokens } from './projectText.ts'
+import { redactSecrets } from './projectRedact.ts'
+import {
+  cleanReferencePath,
+  extractErrorReferences,
+  resolveReference,
+  type ErrorReference,
+  type ResolvedReference
+} from './projectErrorRefs.ts'
+import { relatedFiles, scoreByTokens } from './projectRelated.ts'
+
 const RETRIEVE_TOP = 6
 const REFERENCE_RETRIEVE_TOP = 3
 const RETRIEVE_BUDGET = 16000
 const DIFF_LIST_MAX = 40
-const SOURCE_EXT = '(?:java|kt|kts|js|jsx|ts|tsx|vue|py|go|rs|c|h|cpp|hpp|cs|sql|html|css|scss|xml)'
-
-const SKIP_DIRS = new Set([
-  '.git',
-  'node_modules',
-  'build',
-  'target',
-  'out',
-  '.idea',
-  'dist',
-  '.gradle',
-  'bin',
-  'obj',
-  '.next',
-  'coverage',
-  'logs'
-])
-
-const CODE_EXT = new Set([
-  '.java', '.kt', '.kts', '.js', '.jsx', '.ts', '.tsx', '.vue', '.py', '.go',
-  '.rs', '.c', '.h', '.cpp', '.hpp', '.cs', '.sql', '.html', '.css', '.scss', '.xml'
-])
-
-interface PFile {
-  rel: string
-  abs: string
-  size: number
-  kind: 'config' | 'code' | 'other'
-}
-
-interface ErrorReference {
-  raw: string
-  line?: number
-  column?: number
-}
-
-interface ResolvedReference extends ErrorReference {
-  file: PFile
-}
-
-function isConfigFile(name: string): boolean {
-  const lower = name.toLowerCase()
-  if (/\.(yml|yaml|properties)$/.test(lower)) return true
-  if (/^(application|bootstrap)[^/]*\.(yml|yaml|properties)$/.test(lower)) return true
-  if (/^(pom\.xml|build\.gradle(\.kts)?|settings\.gradle(\.kts)?|web\.xml|gradle\.properties)$/.test(lower))
-    return true
-  if (/(config|configuration)[^/]*\.(xml|yml|yaml|json|js|ts)$/.test(lower)) return true
-  return false
-}
-
-function isDependencyFile(name: string): boolean {
-  return /^(?:package(?:-lock)?\.json|yarn\.lock|pnpm-lock\.yaml|pom\.xml|build\.gradle(?:\.kts)?|settings\.gradle(?:\.kts)?|gradle\.properties|gradle\.lockfile|mvnw|mvnw\.cmd|gradlew|gradlew\.bat)$/i.test(name)
-}
-
-function isTextProjectFile(file: PFile): boolean {
-  return file.kind !== 'other' || isDependencyFile(file.rel.split('/').pop() ?? '')
-}
-
-function classify(name: string): PFile['kind'] {
-  if (isConfigFile(name)) return 'config'
-  const dot = name.lastIndexOf('.')
-  const ext = dot >= 0 ? name.slice(dot).toLowerCase() : ''
-  if (CODE_EXT.has(ext)) return 'code'
-  return 'other'
-}
-
-function throwIfAborted(signal?: AbortSignal): void {
-  if (signal?.aborted) throw new DOMException('项目扫描已取消', 'AbortError')
-}
-
-async function pauseForCancellation(index: number, signal?: AbortSignal): Promise<void> {
-  if (index % 32 !== 0) return
-  throwIfAborted(signal)
-  await new Promise<void>((resolvePause) => setImmediate(resolvePause))
-}
-
-async function walk(
-  root: string,
-  maxFiles = MAX_FILES,
-  sizeCap = MAX_FILE_BYTES,
-  signal?: AbortSignal
-): Promise<PFile[]> {
-  const out: PFile[] = []
-  const stack = [root]
-  let seen = 0
-  while (stack.length > 0 && seen < maxFiles) {
-    throwIfAborted(signal)
-    const dir = stack.pop() as string
-    let entries
-    try {
-      entries = await readdir(dir, { withFileTypes: true })
-    } catch {
-      continue
-    }
-    for (const entry of entries) {
-      if (seen >= maxFiles) break
-      if (signal?.aborted) throwIfAborted(signal)
-      if (entry.isDirectory()) {
-        if ((entry.name.startsWith('.') && entry.name !== '.mvn') || SKIP_DIRS.has(entry.name)) continue
-        stack.push(join(dir, entry.name))
-        continue
-      }
-      if (!entry.isFile() || /^\.env(?:\.|$)/i.test(entry.name)) continue
-      seen += 1
-      const abs = join(dir, entry.name)
-      let size = 0
-      try {
-        size = (await stat(abs)).size
-      } catch {
-        continue
-      }
-      if (size > sizeCap) continue
-      out.push({
-        rel: relative(root, abs).split(sep).join('/'),
-        abs,
-        size,
-        kind: classify(entry.name)
-      })
-    }
-  }
-  return out
-}
-
-function isDirectory(path: string): boolean {
-  try {
-    return statSync(path).isDirectory()
-  } catch {
-    return false
-  }
-}
-
-function readSafe(abs: string, cap = MAX_FILE_BYTES): string | null {
-  try {
-    const stat = statSync(abs)
-    if (!stat.isFile() || stat.size > cap) return null
-    return readFileSync(abs, 'utf8')
-  } catch {
-    return null
-  }
-}
-
-function isWithin(root: string, target: string): boolean {
-  const rel = relative(root, target)
-  return rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
-}
-
-function safeProjectFile(root: string, abs: string): string | null {
-  try {
-    const realRoot = realpathSync(root)
-    const realFile = realpathSync(abs)
-    if (!isWithin(realRoot, realFile)) return null
-    if (realFile.split(/[\\/]/).some((part) => /^\.env(?:\.|$)/i.test(part))) return null
-    return realFile
-  } catch {
-    return null
-  }
-}
-
-function tokens(text: string): string[] {
-  const matches = text.match(/[A-Za-z_][A-Za-z0-9_]{2,}/g) || []
-  const set = new Set<string>()
-  for (const m of matches) set.add(m.toLowerCase())
-  return Array.from(set)
-}
-
-const contentCache = new Map<string, { mtime: number; text: string }>()
-
-function cachedRead(abs: string, cap = Number.POSITIVE_INFINITY): string | null {
-  try {
-    const mtime = statSync(abs).mtimeMs
-    const hit = contentCache.get(abs)
-    if (hit && hit.mtime === mtime) return hit.text
-    const text = readSafe(abs, cap)
-    if (text === null) return null
-    contentCache.set(abs, { mtime, text })
-    return text
-  } catch {
-    return null
-  }
-}
-
-function hash(text: string): string {
-  return createHash('sha1').update(text).digest('hex')
-}
-
-const SECRET_KEY_PATTERN = 'password|passwd|secret|token|api[_-]?key|credential'
-
-function isLikelySecretValue(value: string): boolean {
-  if (/^(?:null|true|false|undefined|none|nil)$/i.test(value)) return false
-  if (/^(?:System\.|process\.|getenv|env\(|\$\{)/.test(value)) return false
-  if (/^[A-Z][A-Z0-9_]{7,}$/.test(value)) return true
-  if (/^(?:sk-|ghp_|gho_|github_pat_|AKIA|eyJ)[\w-]{6,}/.test(value)) return true
-  return value.length >= 6 && /[A-Za-z]/.test(value) && /\d/.test(value)
-}
-
-export function redactSecrets(text: string): string {
-  return text
-    .replace(
-      /-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g,
-      '[已隐藏私钥]'
-    )
-    .replace(
-      new RegExp(
-        `^(\\s*[\\w.-]*(?:${SECRET_KEY_PATTERN})[\\w.-]*\\s*[:=]\\s*)(["'])([^"'\\n]+)(\\2)`,
-        'gim'
-      ),
-      '$1$2[已隐藏]$2'
-    )
-    .replace(
-      new RegExp(
-        `^(\\s*[\\w.-]*(?:${SECRET_KEY_PATTERN})[\\w.-]*\\s*[:=]\\s*)([^\\s"'#;,]+)`,
-        'gim'
-      ),
-      (match, prefix: string, value: string) =>
-        isLikelySecretValue(value) ? `${prefix}[已隐藏]` : match
-    )
-}
 
 export interface ProjectContextOptions {
   currentPath?: string
@@ -245,155 +51,6 @@ export async function resolveCurrentProject(explicit?: string): Promise<string |
   const fixed = explicit?.trim() ?? ''
   if (!fixed) return null
   return isDirectory(fixed) ? fixed : null
-}
-
-function cleanReferencePath(raw: string): string {
-  return raw
-    .replace(/^file:\/\/\//i, '')
-    .replace(/^\/([A-Za-z]:[\\/])/, '$1')
-    .replace(/\\/g, '/')
-    .replace(/^\.\//, '')
-}
-
-export function extractErrorReferences(text: string): ErrorReference[] {
-  const found: ErrorReference[] = []
-  const patterns = [
-    new RegExp(`(?:file:\\/\\/\\/)?\\/?([A-Za-z]:[\\\\/][^()\\r\\n"']+?\\.${SOURCE_EXT}):\\[(\\d+)(?:,(\\d+))?\\]`, 'gi'),
-    new RegExp(`(?:file:\\/\\/\\/)?\\/?([A-Za-z]:[\\\\/][^()\\r\\n"']+?\\.${SOURCE_EXT}):(\\d+)(?::(\\d+))?`, 'gi'),
-    new RegExp(`((?:[\\w@.-]+[\\\\/])+[\\w@.-]+\\.${SOURCE_EXT}):\\[(\\d+)(?:,(\\d+))?\\]`, 'gi'),
-    new RegExp(`File\\s+["']([^"']+\\.${SOURCE_EXT})["']\\s*,\\s*line\\s+(\\d+)`, 'gi'),
-    new RegExp(`((?:[A-Za-z]:[\\\\/]|\\/)[^()\\r\\n"']+?\\.${SOURCE_EXT}):(\\d+)(?::(\\d+))?`, 'gi'),
-    new RegExp(`(?<![A-Za-z]:[\\\\/])\\b((?:[\\w@.-]+[\\\\/])+[\\w@.-]+\\.${SOURCE_EXT}):(\\d+)(?::(\\d+))?`, 'gi'),
-    new RegExp(`\\b([\\w@$.-]+\\.(?:java|kt|py|ts|tsx|js|jsx|go|rs|cs|xml|yml|yaml|properties)):\\[(\\d+)(?:,(\\d+))?\\]`, 'gi'),
-    new RegExp(`\\b([\\w@$.-]+\\.(?:java|kt|py|ts|tsx|js|jsx|go|rs|cs|xml|yml|yaml|properties)):(\\d+)(?::(\\d+))?`, 'gi')
-  ]
-  for (const pattern of patterns) {
-    for (const match of text.matchAll(pattern)) {
-      found.push({
-        raw: match[1].replace(/^\/([A-Za-z]:)/, '$1'),
-        line: Number(match[2]),
-        column: match[3] ? Number(match[3]) : undefined
-      })
-    }
-  }
-  const unique: ErrorReference[] = []
-  const seen = new Set<string>()
-  for (const ref of found) {
-    const key = `${ref.raw.replace(/\\/g, '/').toLowerCase()}:${ref.line ?? ''}`
-    if (seen.has(key)) continue
-    const normalized = ref.raw.replace(/\\/g, '/').toLowerCase()
-    const absolute = isAbsolute(normalized) || /^[a-z]:\//i.test(normalized)
-    if (
-      !absolute &&
-      normalized.includes('/') &&
-      unique.some((item) => {
-        const other = item.raw.replace(/\\/g, '/').toLowerCase()
-        return (isAbsolute(other) || /^[a-z]:\//i.test(other)) && other.endsWith(`/${normalized}`)
-      })
-    ) {
-      continue
-    }
-    seen.add(key)
-    unique.push(ref)
-  }
-  return unique
-}
-
-function resolveReference(current: string, files: PFile[], ref: ErrorReference): PFile | null {
-  const clean = cleanReferencePath(ref.raw)
-  const byRel = new Map(files.map((file) => [file.rel.toLowerCase(), file]))
-  if (!clean.includes('/')) {
-    const sameName = files.filter((file) => basename(file.rel).toLowerCase() === basename(clean).toLowerCase())
-    return sameName.length === 1 ? sameName[0] : null
-  }
-  if (isAbsolute(clean) || /^[A-Za-z]:\//.test(clean)) {
-    const abs = resolve(clean)
-    const rel = relative(current, abs).split(sep).join('/')
-    if (rel.startsWith('../') || rel === '..' || isAbsolute(rel)) return null
-    return byRel.get(rel.toLowerCase()) ?? null
-  }
-  const direct = byRel.get(clean.toLowerCase())
-  if (direct) return direct
-  const suffix = files.filter((file) => file.rel.toLowerCase().endsWith(`/${clean.toLowerCase()}`))
-  if (suffix.length === 1) return suffix[0]
-  return null
-}
-
-function numberedLines(text: string): string {
-  return text
-    .replace(/\r\n/g, '\n')
-    .split('\n')
-    .map((value, index) => `${String(index + 1).padStart(4, ' ')} | ${value}`)
-    .join('\n')
-}
-
-function resolveModule(current: string, files: PFile[], fromFile: string, specifier: string): PFile | null {
-  const clean = specifier.replace(/\\/g, '/')
-  const base = clean.startsWith('.')
-    ? resolve(dirname(fromFile), clean)
-    : resolve(current, clean)
-  const candidates = [base, `${base}.ts`, `${base}.tsx`, `${base}.js`, `${base}.jsx`, `${base}.vue`, `${base}.py`]
-  for (const candidate of candidates) {
-    for (const suffix of ['', '/index.ts', '/index.tsx', '/index.js', '/index.jsx']) {
-      const abs = `${candidate}${suffix}`
-      const rel = relative(current, abs).split(sep).join('/')
-      if (rel.startsWith('../') || rel === '..' || isAbsolute(rel)) continue
-      if (existsSync(abs)) {
-        const file = files.find((item) => item.abs === abs)
-        if (file) return file
-      }
-    }
-  }
-  return null
-}
-
-function relatedFiles(
-  current: string,
-  files: PFile[],
-  primary: PFile,
-  refs: ResolvedReference[]
-): Array<{ file: PFile; reason: string }> {
-  const text = cachedRead(primary.abs)
-  if (text === null) return []
-  const out: Array<{ file: PFile; reason: string }> = []
-  const seen = new Set([primary.rel])
-  const add = (file: PFile | null, reason: string): void => {
-    if (!file || seen.has(file.rel)) return
-    seen.add(file.rel)
-    out.push({ file, reason })
-  }
-
-  for (const match of text.matchAll(/(?:from\s+|import\s*)['"]([^'"]+)['"]/g)) {
-    if (!match[1].startsWith('.')) continue
-    add(resolveModule(current, files, primary.abs, match[1]), `被 ${primary.rel} 导入`)
-  }
-  for (const match of text.matchAll(/^\s*import\s+(?:static\s+)?([\w.]+);/gm)) {
-    const name = basename(match[1].replace(/\./g, '/'))
-    add(files.find((file) => basename(file.rel) === `${name}.java`) ?? null, `被 ${primary.rel} 导入`)
-  }
-  for (const match of text.matchAll(/^\s*from\s+([\w.]+)\s+import\s+/gm)) {
-    const modulePath = match[1].replace(/\./g, '/')
-    add(files.find((file) => file.rel.replace(/\.py$/, '').endsWith(modulePath)) ?? null, `被 ${primary.rel} 导入`)
-  }
-
-  const identifiers = new Set<string>()
-  for (const ref of refs) {
-    for (const token of tokens(ref.raw)) identifiers.add(token)
-  }
-  const scored = files
-    .filter((file) => !seen.has(file.rel) && file.kind === 'code')
-    .map((file) => {
-      const content = cachedRead(file.abs)?.toLowerCase() ?? ''
-      let score = 0
-      for (const token of identifiers) if (content.includes(token)) score += 1
-      return { file, score }
-    })
-    .filter((item) => item.score > 0)
-    .sort((a, b) => b.score - a.score)
-  for (const item of scored.slice(0, Math.max(0, 4 - out.length))) {
-    add(item.file, '包含报错中的类名或方法名')
-  }
-  return out
 }
 
 export async function buildProjectContext(
@@ -550,10 +207,7 @@ export async function buildProjectContext(
       const text = cachedRead(file.abs) ?? ''
       const lower = text.toLowerCase()
       const relLower = file.rel.toLowerCase()
-      const score = referenceQueryTokens.reduce(
-        (total, token) => total + (relLower.includes(token) ? 3 : 0) + (lower.includes(token) ? 1 : 0),
-        0
-      )
+      const score = scoreByTokens(referenceQueryTokens, relLower, lower)
       if (score > 0) ranked.push({ file, score })
     }
     ranked.sort((a, b) => b.score - a.score)
@@ -640,11 +294,7 @@ export async function buildProjectContext(
       if (text === null) continue
       const lower = text.toLowerCase()
       const relLower = f.rel.toLowerCase()
-      let score = 0
-      for (const t of queryTokens) {
-        if (relLower.includes(t)) score += 3
-        if (lower.includes(t)) score += 1
-      }
+      const score = scoreByTokens(queryTokens, relLower, lower)
       if (score > 0) scored.push({ f, score, text })
     }
     scored.sort((a, b) => b.score - a.score)
@@ -708,3 +358,6 @@ export async function buildProjectContext(
   info.ok = true
   return { text: redactSecrets(parts.join('\n\n')), info }
 }
+
+export { redactSecrets } from './projectRedact.ts'
+export { extractErrorReferences } from './projectErrorRefs.ts'
