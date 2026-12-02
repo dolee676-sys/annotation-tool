@@ -13,23 +13,49 @@
  * 搬运原则：逐行对照原 `index.ts`，除把模块级变量改成闭包、把外部依赖改成参数外，
  * **逻辑与执行顺序零改动**。任何顺序变化都可能在启动阶段产生竞态。
  *
- * 职责拆分（只迁实现，不改行为）：三块自包含的职责迁到了叶子模块，
+ * 职责拆分（只迁实现，不改行为）：四块自包含的职责迁到了叶子模块，
  * 依赖方向单向（本文件引用它们，它们不回头引用本文件）：
  * - `appBootstrapIpc.ts`：IPC 来源校验与信任包装（安全闸门，单点强制）
  * - `appBootstrapUpdatePrompt.ts`：更新提示（通知/对话框分支 + 版本去重）
  * - `appBootstrapStartupTasks.ts`：ready 后的启动任务（本地模型补拉）
+ * - `appBootstrapServices.ts`：startServices 的服务创建与接线
+ *   （store/窗口/更新器/取词钩子的实例化 + IPC 接线表，本文件只保留编排）
  */
 
 /** 这里只写用到的字段，避免把整个 Electron 类型面拖进来。 */
 import { mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import type { AppState, ProviderView, SettingsView } from '../shared/types.ts'
-import type { StoredSettings } from './settings.ts'
+import type { AppState, SettingsView } from '../shared/types.ts'
 import type { Locale } from '../shared/i18n.ts'
 import { buildAppState } from './appLogic.ts'
 import { createTrustedHandle } from './appBootstrapIpc.ts'
 import { createUpdatePrompt } from './appBootstrapUpdatePrompt.ts'
 import { refreshLocalModels } from './appBootstrapStartupTasks.ts'
+import {
+  createServices,
+  type AppEntryLike,
+  type CreatedServices,
+  type SafeStorageLike,
+  type SelectionLike,
+  type SettingsStoreLike,
+  type StoreLike,
+  type UpdaterLike,
+  type WindowManagerLike
+} from './appBootstrapServices.ts'
+
+/**
+ * 服务/store 的类型随服务创建块迁到了叶子模块；这里再导出一次，
+ * 保持本文件原有的导出面不变（index.ts 与既有测试不需要跟着改）。
+ */
+export type {
+  AppEntryLike,
+  SafeStorageLike,
+  SelectionLike,
+  SettingsStoreLike,
+  StoreLike,
+  UpdaterLike,
+  WindowManagerLike
+} from './appBootstrapServices.ts'
 
 export interface AppLike {
   getPath(name: string): string
@@ -78,60 +104,10 @@ export interface NotificationLike {
   isSupported(): boolean
 }
 
-export interface SafeStorageLike {
-  isEncryptionAvailable(): boolean
-  encryptString(plain: string): Buffer
-  decryptString(encrypted: Buffer): string
-}
-
-/** Store 与服务：只声明装配时用到的成员，具体实现见各自的模块。 */
-export interface SettingsStoreLike {
-  get(): StoredSettings
-  update(patch: Record<string, unknown>): void
-  flush(): boolean
-  getLastWriteError(): string | undefined
-  getView(): SettingsView
-  getProvidersView(): ProviderView[]
-  apiKey(providerId: string): string
-  setModels(providerId: string, models: string[]): void
-}
-
 export interface ModelProviderLike {
   id: string
   baseUrl: string
   models: string[]
-}
-
-export interface StoreLike {
-  clear?: () => void
-}
-
-export interface WindowManagerLike {
-  chip: unknown
-  panel: { isDestroyed(): boolean; isFocused(): boolean } | null
-  settings: { isDestroyed(): boolean; isVisible(): boolean; webContents: { send(...a: unknown[]): void } } | null
-  createChip(): void
-  createTray(): void
-  broadcast(channel: string, payload?: unknown): void
-  openSettings(): void
-  closePanel(): void
-  markQuitting(): void
-}
-
-export interface UpdaterLike {
-  getStatus(): { phase: string; releaseUrl?: string }
-  readApplyResult(): { ok: boolean; message?: string } | null
-  reportApplyResult(result: { ok: boolean; message?: string }): void
-  check(): Promise<unknown>
-  download(): Promise<unknown>
-}
-
-export interface SelectionLike {
-  status: string
-  error?: string
-  start(): void
-  stop(): void
-  restart(): void
 }
 
 /** 装配所需的全部外部依赖。测试里逐项替换成假实现。 */
@@ -149,6 +125,8 @@ export interface AppBootstrapDeps {
   execPath: string
   /** 等价于原文件里的 `__dirname`，用来定位 renderer/index.html。 */
   execDir: string
+  /** selftest 清理临时目录用的 rm，可注入假实现（默认 node:fs.rmSync）。 */
+  rmSyncForSelftest?(path: string, options: { recursive: boolean; force: boolean }): void
 
   createSettingsStore(path: string, crypto: { encrypt(k: string): string; decrypt(v: string): string }): SettingsStoreLike
   createUsageStore(path: string): StoreLike
@@ -190,14 +168,6 @@ export type HandleLike = (
   listener: (event: IpcInvokeEvent, ...args: never[]) => unknown
 ) => void
 
-export interface AppEntryLike {
-  processName: string
-  name: string
-  running: boolean
-  installed: boolean
-  title?: string
-}
-
 /** createApp 暴露给 index.ts 与测试的接口。 */
 export interface AppInstance {
   /** 注册应用级事件并等待 ready，等价于原文件末尾那一整段。 */
@@ -215,27 +185,28 @@ export interface AppInstance {
   getFavorites(): StoreLike | null
 }
 
-/** 自测用的假应用列表（仅 `--selftest` + ZHUJIE_DEMO_APPS=1 时生效）。 */
-const DEMO_APPS: AppEntryLike[] = [
-  {
-    processName: 'chrome.exe',
-    name: 'Google Chrome',
-    running: true,
-    installed: true,
-    title: '示例文章 - Google Chrome'
-  },
-  {
-    processName: 'msedge.exe',
-    name: 'Microsoft Edge',
-    running: true,
-    installed: true,
-    title: '文档 - Microsoft Edge'
-  },
-  { processName: 'WINWORD.EXE', name: 'Microsoft Word', running: false, installed: true },
-  { processName: 'notepad.exe', name: '记事本', running: false, installed: true },
-  { processName: 'WeChat.exe', name: '微信', running: false, installed: true },
-  { processName: 'Code.exe', name: 'Visual Studio Code', running: false, installed: true }
-]
+/**
+ * 清理并重建 selftest 的临时 userData 目录。
+ *
+ * 为什么 rm 失败绝不能抛出：run() 在 whenReady 之前的启动路径上没有任何
+ * try-catch 兜底，这里一抛就是 uncaughtException → Electron 弹出可见的
+ * 错误对话框，违反「selftest 不弹窗」红线。而残留 userData 对 selftest
+ * 无害（每次写入全新 settings），所以清理失败就带着旧残留继续跑。
+ * rm 做成可注入参数，测试才能覆盖 EPERM 分支。
+ */
+export function prepareSelftestDir(
+  dir: string,
+  rm: (path: string, options: { recursive: boolean; force: boolean }) => void = rmSync
+): void {
+  try {
+    rm(dir, { recursive: true, force: true })
+  } catch (error) {
+    console.warn(
+      `[selftest] 清理临时目录失败，带残留继续：${String((error as Error)?.message ?? error)}`
+    )
+  }
+  mkdirSync(dir, { recursive: true })
+}
 
 export function createApp(deps: AppBootstrapDeps): AppInstance {
   const { app, argv, env } = deps
@@ -335,125 +306,32 @@ export function createApp(deps: AppBootstrapDeps): AppInstance {
     }
   }
 
-  function registerIpc(): void {
-    deps.registerAppIpc(handle, {
-      settings,
-      usage,
-      history,
-      favorites,
-      windows,
-      updater,
+  /**
+   * 服务创建与接线已迁到 appBootstrapServices.ts；这里只保留编排：
+   * 建服务 → 把实例赋回闭包变量 → 通知装配完成（原顺序：IPC 接线在
+   * createServices 内部完成，之后才轮到 onServicesReady）。
+   */
+  function startServices(): void {
+    const created: CreatedServices = createServices(deps, {
+      setEnabled,
       uiLocale,
       mt,
       state,
       broadcastState,
       applySideEffects,
       ensureSettingsSaved,
-      getHookStatus: () => selection?.status ?? 'stopped',
-      restartSelection: () => selection?.restart(),
-      listApps: (force: boolean) =>
-        isSelftest && env['ZHUJIE_DEMO_APPS'] === '1'
-          ? DEMO_APPS
-          : deps.listInstalledApps(force),
-      quit: () => {
-        windows?.markQuitting()
-        app.quit()
-      }
+      promptUpdateDownload,
+      handle
     })
-  }
-
-  function startServices(): void {
-    const dataDir = app.getPath('userData')
-    deps.configureLogger(dataDir)
-    try {
-      app.setAccessibilitySupportEnabled(true)
-    } catch {
-      /* not supported on this platform */
-    }
-    settings = deps.createSettingsStore(dataDir, {
-      encrypt: (key) => {
-        if (!deps.safeStorage.isEncryptionAvailable()) {
-          throw new Error('系统安全存储不可用，无法保存 API Key')
-        }
-        return `enc:${deps.safeStorage.encryptString(key).toString('base64')}`
-      },
-      decrypt: (value) => {
-        if (value.startsWith('enc:')) {
-          return deps.safeStorage.decryptString(Buffer.from(value.slice(4), 'base64'))
-        }
-        if (value.startsWith('plain:')) {
-          return Buffer.from(value.slice(6), 'base64').toString('utf8')
-        }
-        return ''
-      }
-    })
-    usage = deps.createUsageStore(dataDir)
-    history = deps.createHistoryStore(dataDir)
-    favorites = deps.createFavoriteStore(dataDir)
-    if (app.isPackaged && settings.get().launchAtLogin) {
-      app.setLoginItemSettings({
-        openAtLogin: true,
-        path: deps.execPath,
-        args: ['--hidden']
-      })
-    }
-    windows = deps.createWindowManager(
-      (enabled) => setEnabled(enabled),
-      () => settings?.get().enabled ?? false,
-      () => uiLocale()
-    )
-    windows.createChip()
-    windows.createTray()
-    updater = deps.createUpdater({
-      currentVersion: app.getVersion(),
-      onStatus: () => broadcastState(),
-      onProgress: (progress: number, message: string) =>
-        windows?.settings?.webContents.send('update:progress', { progress, message }),
-      onBeforeInstall: () => {
-        windows?.markQuitting()
-        setTimeout(() => app.quit(), 700)
-      },
-      shouldAutoDownload: () => settings?.get().autoDownloadUpdates ?? false,
-      onAvailable: (latest: string) => promptUpdateDownload(latest),
-      getLocale: () => uiLocale()
-    })
-    const applyResult = updater.readApplyResult()
-    if (applyResult) updater.reportApplyResult(applyResult)
-
-    selection = deps.createSelection({
-      onSelection: deps.handleSelection,
-      onMouseDown: deps.handleMouseDown,
-      onWheel: () => deps.hideChip(),
-      onEscape: () => {
-        deps.hideChip()
-        // 面板聚焦时交给渲染层处理，避免打断输入法的候选词取消
-        const panel = windows?.panel
-        if (panel && !panel.isDestroyed() && panel.isFocused()) return
-        deps.abortActiveAnnotation()
-        windows?.closePanel()
-      },
-      onStatus: () => broadcastState()
-    })
-    deps.initAnnotationFlow({
-      settings,
-      usage,
-      history,
-      favorites,
-      windows,
-      uiLocale,
-      broadcastState
-    })
-    if (settings.get().enabled) selection.start()
-
-    registerIpc()
+    ;({ settings, usage, history, favorites, windows, updater, selection } = created)
     deps.onServicesReady?.(instance)
   }
 
   function run(): void {
     if (isSelftest) {
       const dir = join(app.getPath('temp'), 'zhujie-selftest')
-      rmSync(dir, { recursive: true, force: true })
-      mkdirSync(dir, { recursive: true })
+      // 清理失败（EPERM 等）绝不抛出，带残留继续；否则 uncaughtException 会弹可见错误框。
+      prepareSelftestDir(dir, deps.rmSyncForSelftest)
       app.setPath('userData', dir)
     }
 

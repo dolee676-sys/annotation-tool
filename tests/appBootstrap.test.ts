@@ -11,9 +11,13 @@
  */
 import { beforeEach, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { existsSync, mkdtempSync, rmSync as realRmSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { installModuleResolveHooks } from './helpers/moduleResolveHooks.ts'
 import {
   createApp,
+  prepareSelftestDir,
   type AppBootstrapDeps,
   type AppLike,
   type AppInstance
@@ -1050,5 +1054,65 @@ describe('实例访问器与边角回调', () => {
     const options = (globalThis as Record<string, unknown>)['__selection'] as { onStatus(): void }
     options.onStatus()
     assert.ok(h.calls.includes('broadcast:state:changed'))
+  })
+})
+
+describe('selftest 临时目录清理（EPERM 不弹窗红线）', () => {
+  test('注入的 rm 抛 EPERM 时 run() 不抛，仍 setPath 到临时目录并带残留继续', () => {
+    const h = makeHarness({ argv: ['electron', '.', '--selftest'] })
+    h.deps.rmSyncForSelftest = () => {
+      const error = new Error('EPERM, Permission denied') as Error & { code: string }
+      error.code = 'EPERM'
+      throw error
+    }
+    const instance = h.create()
+    assert.doesNotThrow(() => instance.run(), '清理失败绝不能让 run() 抛错（会弹可见错误框）')
+    assert.ok(
+      h.calls.some((c) => c.startsWith('setPath:userData=') && c.includes('zhujie-selftest')),
+      '清理失败也必须继续 setPath'
+    )
+    assert.equal(h.quitCount, 0, 'selftest 不应因为清理失败而退出')
+  })
+
+  test('rm 抛错时输出一行说明，不静默吞掉', () => {
+    const originalWarn = console.warn
+    const warnings: string[] = []
+    console.warn = (message: string) => warnings.push(String(message))
+    try {
+      prepareSelftestDir('C:\\Temp\\zhujie-selftest', () => {
+        throw new Error('EPERM: operation not permitted')
+      })
+    } finally {
+      console.warn = originalWarn
+    }
+    assert.equal(warnings.length, 1)
+    assert.match(warnings[0], /\[selftest\] 清理临时目录失败/)
+    assert.match(warnings[0], /EPERM/)
+  })
+
+  test('正常路径以 recursive+force 调 rm，并保证目录存在', () => {
+    const parent = mkdtempSync(join(tmpdir(), 'zhujie-selftest-test-'))
+    try {
+      const dir = join(parent, 'zhujie-selftest')
+      const rmCalls: Array<{ path: string; options: unknown }> = []
+      prepareSelftestDir(dir, (path, options) => rmCalls.push({ path, options }))
+      assert.deepEqual(rmCalls, [{ path: dir, options: { recursive: true, force: true } }])
+      assert.ok(existsSync(dir), '目录必须被重建')
+    } finally {
+      realRmSync(parent, { recursive: true, force: true })
+    }
+  })
+
+  test('rm 抛错时目录仍被重建（带残留继续的真实语义）', () => {
+    const parent = mkdtempSync(join(tmpdir(), 'zhujie-selftest-test-'))
+    try {
+      const dir = join(parent, 'zhujie-selftest')
+      prepareSelftestDir(dir, () => {
+        throw new Error('EPERM, Permission denied')
+      })
+      assert.ok(existsSync(dir), '清理失败后目录仍应被 mkdir')
+    } finally {
+      realRmSync(parent, { recursive: true, force: true })
+    }
   })
 })
