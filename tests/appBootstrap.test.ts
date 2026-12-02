@@ -211,7 +211,11 @@ function makeHarness(seed: {
     },
 
     configureLogger: (dir) => calls.push(`configureLogger:${dir}`),
-    registerAppIpc: () => calls.push('registerAppIpc'),
+    registerAppIpc: (handle, deps) => {
+      calls.push('registerAppIpc')
+      // 捕获 handle 与 deps，用例才能反过来驱动那些回调（信任校验、保存失败等）
+      ;(globalThis as Record<string, unknown>)['__ipc'] = { handle, deps }
+    },
     initAnnotationFlow: () => calls.push('initAnnotationFlow'),
     handleSelection: () => undefined,
     handleMouseDown: () => undefined,
@@ -262,7 +266,7 @@ function captureCrypto(h: Harness): {
 }
 
 beforeEach(() => {
-  for (const key of ['__wm', '__updater', '__selection']) {
+  for (const key of ['__wm', '__updater', '__selection', '__ipc']) {
     delete (globalThis as Record<string, unknown>)[key]
   }
 })
@@ -624,5 +628,373 @@ describe('createApp · run 的启动流程', () => {
     await Promise.resolve()
     await Promise.resolve()
     assert.ok(h.calls.includes('windows.openSettings'))
+  })
+})
+
+// ── 以下覆盖「由别的模块回调进来」的路径 ─────────────────────────────────
+// 这些函数只有在 IPC / Selection / Updater 反向调用时才会执行，
+// 不主动驱动就是死代码，覆盖率为 0。
+
+interface CapturedIpc {
+  handle: (channel: string, listener: (event: unknown, ...args: unknown[]) => unknown) => void
+  deps: Record<string, (...args: never[]) => unknown>
+}
+
+/** 取回 registerAppIpc 收到的 handle 与 deps。 */
+function ipc(h: Harness): CapturedIpc {
+  h.create().startServices()
+  const captured = (globalThis as Record<string, unknown>)['__ipc'] as CapturedIpc | undefined
+  assert.ok(captured, 'registerAppIpc 没有被调用')
+  return captured
+}
+
+describe('IPC handle · 来源校验', () => {
+  test('可信来源的请求会转发给业务处理函数', () => {
+    const h = makeHarness()
+    const { handle } = ipc(h)
+    let received: unknown = null
+    handle('demo:channel', (_event, value) => {
+      received = value
+      return 'ok'
+    })
+    const registered = h.ipcHandlers.get('demo:channel')
+    assert.ok(registered, 'channel 没注册到 ipcMain')
+
+    // rendererFileUrl 的假实现是 file:///<path>，这里构造出同一个 URL
+    const trusted = h.deps.rendererFileUrl('C:\\app\\out\\renderer\\index.html')
+    assert.equal(registered({ senderFrame: { url: trusted } }, 'payload'), 'ok')
+    assert.equal(received, 'payload')
+  })
+
+  test('不可信来源直接抛错，业务处理函数不会被调用', () => {
+    const h = makeHarness()
+    const { handle } = ipc(h)
+    let called = false
+    handle('demo:channel', () => {
+      called = true
+      return 'ok'
+    })
+    const registered = h.ipcHandlers.get('demo:channel')
+    assert.ok(registered)
+    assert.throws(
+      () => registered({ senderFrame: { url: 'https://evil.example' } }),
+      /拒绝来自不可信页面的请求/
+    )
+    assert.equal(called, false)
+  })
+
+  test('没有 senderFrame 时按不可信处理', () => {
+    const h = makeHarness()
+    const { handle } = ipc(h)
+    handle('demo:channel', () => 'ok')
+    const registered = h.ipcHandlers.get('demo:channel')
+    assert.ok(registered)
+    assert.throws(() => registered({}), /拒绝来自不可信页面的请求/)
+  })
+})
+
+describe('IPC deps · 设置保存', () => {
+  test('flush 成功时不抛错', () => {
+    const h = makeHarness()
+    const { deps } = ipc(h)
+    assert.doesNotThrow(() => (deps['ensureSettingsSaved'] as () => void)())
+  })
+
+  test('flush 失败时抛出可读错误，并带上底层原因', () => {
+    const h = makeHarness()
+    // 注意顺序：create() 会把 deps 展开复制，之后再改 h.deps 不会生效
+    h.deps.createSettingsStore = () => ({
+      get: () => ({}) as never,
+      update: () => undefined,
+      flush: () => false,
+      getLastWriteError: () => '磁盘已满',
+      getView: () => ({}) as never,
+      getProvidersView: () => [],
+      apiKey: () => '',
+      setModels: () => undefined
+    })
+    h.create().startServices()
+    const captured = (globalThis as Record<string, unknown>)['__ipc'] as CapturedIpc
+    assert.throws(
+      () => (captured.deps['ensureSettingsSaved'] as () => void)(),
+      /磁盘已满/
+    )
+  })
+})
+
+describe('IPC deps · 其它回调', () => {
+  test('restartSelection 转给 selection.restart', () => {
+    const h = makeHarness()
+    const { deps } = ipc(h)
+    ;(deps['restartSelection'] as () => void)()
+    assert.ok(h.calls.includes('selection.restart'))
+  })
+
+  test('quit 先标记退出再退出应用（避免托盘残留）', () => {
+    const h = makeHarness()
+    const { deps } = ipc(h)
+    ;(deps['quit'] as () => void)()
+    const markIndex = h.calls.indexOf('windows.markQuitting')
+    const quitIndex = h.calls.indexOf('app.quit')
+    assert.ok(markIndex >= 0 && quitIndex >= 0)
+    assert.ok(markIndex < quitIndex, '必须先 markQuitting 再 quit')
+  })
+
+  test('listApps 普通模式走真实扫描', () => {
+    const h = makeHarness()
+    let scanned = false
+    h.deps.listInstalledApps = () => {
+      scanned = true
+      return []
+    }
+    const { deps } = ipc(h)
+    ;(deps['listApps'] as (force: boolean) => unknown)(true)
+    assert.equal(scanned, true)
+  })
+
+  test('selftest + ZHUJIE_DEMO_APPS=1 时返回假应用列表，不扫真实系统', () => {
+    const h = makeHarness({ argv: ['electron', '.', '--selftest'] })
+    h.deps.env = { ZHUJIE_DEMO_APPS: '1' }
+    let scanned = false
+    h.deps.listInstalledApps = () => {
+      scanned = true
+      return []
+    }
+    const { deps } = ipc(h)
+    const result = (deps['listApps'] as (force: boolean) => unknown[])(true) as unknown[]
+    assert.equal(scanned, false, 'selftest 下不应扫描真实系统')
+    assert.ok(result.length > 0)
+  })
+
+  test('getHookStatus 反映当前钩子状态', () => {
+    const h = makeHarness()
+    const { deps } = ipc(h)
+    assert.equal((deps['getHookStatus'] as () => string)(), 'running')
+  })
+})
+
+describe('applySideEffects · 开机启动分支', () => {
+  test('打包版写启动项', () => {
+    const h = makeHarness({ isPackaged: true })
+    const { deps } = ipc(h)
+    ;(deps['applySideEffects'] as (patch: unknown) => void)({ launchAtLogin: true })
+    assert.equal(h.loginItems.length, 1)
+    assert.equal(h.loginItems[0].openAtLogin, true)
+  })
+
+  test('开发模式只警告，不写启动项', () => {
+    const h = makeHarness({ isPackaged: false })
+    const { deps } = ipc(h)
+    const originalWarn = console.warn
+    const warnings: string[] = []
+    console.warn = (message: string) => warnings.push(String(message))
+    try {
+      ;(deps['applySideEffects'] as (patch: unknown) => void)({ launchAtLogin: true })
+    } finally {
+      console.warn = originalWarn
+    }
+    assert.equal(h.loginItems.length, 0)
+    assert.equal(warnings.length, 1)
+  })
+})
+
+describe('更新器回调', () => {
+  test('onProgress 把进度推给设置窗口', () => {
+    const h = makeHarness()
+    const sent: Array<{ channel: string; payload: unknown }> = []
+    h.deps.createWindowManager = () => ({
+      chip: null,
+      panel: null,
+      settings: {
+        isDestroyed: () => false,
+        isVisible: () => true,
+        webContents: {
+          send: (channel: string, payload: unknown) => sent.push({ channel, payload })
+        }
+      },
+      createChip: () => undefined,
+      createTray: () => undefined,
+      broadcast: () => undefined,
+      openSettings: () => undefined,
+      closePanel: () => undefined,
+      markQuitting: () => undefined
+    })
+    const instance = h.create()
+    instance.startServices()
+    const options = (globalThis as Record<string, unknown>)['__updater'] as {
+      onProgress(percent: number, message: string): void
+    }
+    options.onProgress(42, '正在下载')
+    assert.deepEqual(sent, [{ channel: 'update:progress', payload: { progress: 42, message: '正在下载' } }])
+  })
+
+  test('onStatus 会广播状态', () => {
+    const h = makeHarness()
+    const instance = h.create()
+    instance.startServices()
+    h.calls.length = 0
+    const options = (globalThis as Record<string, unknown>)['__updater'] as { onStatus(): void }
+    options.onStatus()
+    assert.ok(h.calls.includes('broadcast:state:changed'))
+  })
+
+  test('onBeforeInstall 先标记退出，再延迟退出给安装程序让路', () => {
+    const h = makeHarness()
+    const instance = h.create()
+    instance.startServices()
+    h.calls.length = 0
+    const options = (globalThis as Record<string, unknown>)['__updater'] as {
+      onBeforeInstall(): void
+    }
+    options.onBeforeInstall()
+    assert.ok(h.calls.includes('windows.markQuitting'))
+    // app.quit 走 700ms 定时器，这里不断言它（会拖慢测试），只确认没立即退出
+    assert.equal(h.calls.includes('app.quit'), false)
+  })
+})
+
+describe('取词钩子回调', () => {
+  test('onWheel 收起小框', () => {
+    const h = makeHarness()
+    const instance = h.create()
+    instance.startServices()
+    h.calls.length = 0
+    const options = (globalThis as Record<string, unknown>)['__selection'] as { onWheel(): void }
+    options.onWheel()
+    assert.ok(h.calls.includes('hideChip'))
+  })
+
+  test('onEscape 在面板未聚焦时收框、中止请求并关面板', () => {
+    const h = makeHarness()
+    h.deps.createWindowManager = () => ({
+      chip: null,
+      panel: { isDestroyed: () => false, isFocused: () => false },
+      settings: null,
+      createChip: () => undefined,
+      createTray: () => undefined,
+      broadcast: () => undefined,
+      openSettings: () => undefined,
+      closePanel: () => callsPush(h, 'windows.closePanel'),
+      markQuitting: () => undefined
+    })
+    const instance = h.create()
+    instance.startServices()
+    const options = (globalThis as Record<string, unknown>)['__selection'] as { onEscape(): void }
+    options.onEscape()
+    assert.ok(h.calls.includes('abortActiveAnnotation'))
+    assert.ok(h.calls.includes('windows.closePanel'))
+  })
+
+  test('onEscape 在面板聚焦时交给渲染层，不中止也不关面板', () => {
+    const h = makeHarness()
+    h.deps.createWindowManager = () => ({
+      chip: null,
+      panel: { isDestroyed: () => false, isFocused: () => true },
+      settings: null,
+      createChip: () => undefined,
+      createTray: () => undefined,
+      broadcast: () => undefined,
+      openSettings: () => undefined,
+      closePanel: () => callsPush(h, 'windows.closePanel'),
+      markQuitting: () => undefined
+    })
+    const instance = h.create()
+    instance.startServices()
+    const options = (globalThis as Record<string, unknown>)['__selection'] as { onEscape(): void }
+    options.onEscape()
+    assert.equal(h.calls.includes('abortActiveAnnotation'), false)
+    assert.equal(h.calls.includes('windows.closePanel'), false)
+  })
+})
+
+/** 往 harness 的调用记录里塞一条，供临时改写的 windowManager 使用。 */
+function callsPush(h: Harness, name: string): void {
+  h.calls.push(name)
+}
+
+describe('窗口全关事件', () => {
+  test('window-all-closed 不退出应用（托盘常驻）', () => {
+    const h = makeHarness()
+    h.create().run()
+    h.calls.length = 0
+    h.app.emit('window-all-closed')
+    assert.equal(h.calls.includes('app.quit'), false)
+    assert.equal(h.calls.includes('app.quit'), false)
+  })
+})
+
+describe('本地模型补拉（启动 800ms 后）', () => {
+  test('本地 provider 拉到模型后写入设置，并补上默认模型', async () => {
+    const h = makeHarness({ defaultModel: '' })
+    const setModelsCalls: Array<[string, string[]]> = []
+    let defaultModel = ''
+    h.deps.createSettingsStore = () => ({
+      get: () =>
+        ({
+          enabled: true,
+          language: 'zh-CN',
+          launchAtLogin: false,
+          autoDownloadUpdates: false,
+          checkUpdatesOnStartup: false,
+          defaultModel,
+          providers: [{ id: 'lm', baseUrl: 'http://127.0.0.1:1234/v1', models: [] }],
+          detectedApps: []
+        }) as never,
+      update: (patch: Record<string, unknown>) => {
+        if (typeof patch['defaultModel'] === 'string') defaultModel = patch['defaultModel']
+      },
+      flush: () => true,
+      getLastWriteError: () => undefined,
+      getView: () => ({}) as never,
+      getProvidersView: () => [],
+      apiKey: () => 'k',
+      setModels: (id: string, models: string[]) => setModelsCalls.push([id, models])
+    })
+    h.deps.isLocalBaseUrl = () => true
+    h.deps.listModels = async () => ['qwen2', 'llama3']
+
+    h.create().run()
+    // 定时器是 800ms，留一点余量
+    await new Promise((resolve) => setTimeout(resolve, 950))
+
+    assert.deepEqual(setModelsCalls, [['lm', ['qwen2', 'llama3']]])
+    assert.equal(defaultModel, 'qwen2', '没有默认模型时应自动补第一个')
+  })
+
+  test('云端 provider 不探测，已配好的也不重复探测', async () => {
+    const h = makeHarness()
+    let probed = 0
+    h.deps.createSettingsStore = () => ({
+      get: () =>
+        ({
+          enabled: true,
+          language: 'zh-CN',
+          launchAtLogin: false,
+          autoDownloadUpdates: false,
+          checkUpdatesOnStartup: false,
+          defaultModel: 'x',
+          providers: [
+            { id: 'cloud', baseUrl: 'https://api.example.com/v1', models: [] },
+            { id: 'ready', baseUrl: 'http://127.0.0.1:1234/v1', models: ['already'] }
+          ],
+          detectedApps: []
+        }) as never,
+      update: () => undefined,
+      flush: () => true,
+      getLastWriteError: () => undefined,
+      getView: () => ({}) as never,
+      getProvidersView: () => [],
+      apiKey: () => 'k',
+      setModels: () => undefined
+    })
+    h.deps.isLocalBaseUrl = (url: string) => url.startsWith('http://127.0.0.1')
+    h.deps.listModels = async () => {
+      probed += 1
+      return ['m']
+    }
+
+    h.create().run()
+    await new Promise((resolve) => setTimeout(resolve, 950))
+    assert.equal(probed, 0, '云端和已有模型的 provider 都不该探测')
   })
 })
