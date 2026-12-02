@@ -479,3 +479,80 @@ test('shell.openExternal 在单测里不会真的打开浏览器', () => {
   void shell.openExternal('https://example.com')
   assert.deepEqual(shellCalls, ['https://example.com'])
 })
+
+// ── 小框 bounds 与面板置前 ────────────────────────────────────────────────
+// 这两个方法被 annotationFlow 直接调用：chipBounds 决定小框跟随定位，
+// bringPanelToFront/focusPanel 决定面板会不会被别的窗口盖住。
+// 分支都很短，但漏了就是「小框留在屏幕上不走」或「面板点不出来」。
+
+/** 假窗口的层级记录，用于断言 setAlwaysOnTop 的参数。 */
+function stubLayers(win: unknown): Array<{ flag: boolean; level?: string }> {
+  return (win as { alwaysOnTop: Array<{ flag: boolean; level?: string }> }).alwaysOnTop
+}
+
+describe('WindowManager.chipBounds', () => {
+  test('没有小框时返回 null，不是抛错', () => {
+    const { manager } = makeManager()
+    assert.equal(manager.chipBounds(), null)
+  })
+
+  test('小框不可见时返回 null（隐藏状态不该被当成可定位）', () => {
+    const { manager } = makeManager()
+    manager.createChip()
+    const chip = stub(manager.chip)
+    chip.hide()
+    assert.equal(manager.chipBounds(), null)
+  })
+
+  test('小框可见时返回它的实际 bounds', () => {
+    const { manager } = makeManager()
+    manager.createChip()
+    const chip = stub(manager.chip)
+    chip.show()
+    assert.deepEqual(manager.chipBounds(), chip.getBounds())
+  })
+})
+
+describe('WindowManager 面板置前', () => {
+  test('没有面板时 bringPanelToFront 静默返回', () => {
+    const { manager } = makeManager()
+    assert.doesNotThrow(() => manager.bringPanelToFront())
+  })
+
+  test('bringPanelToFront 把面板提到 screen-saver 层并置顶', () => {
+    const { manager } = makeManager()
+    manager.openPanel({ x: 100, y: 100, preferAbove: false })
+    const panel = stub(manager.panel)
+    const before = stubLayers(panel).length
+    manager.bringPanelToFront()
+    const layers = stubLayers(panel)
+    assert.ok(layers.length > before, 'setAlwaysOnTop 没被调用')
+    assert.equal(layers[layers.length - 1].level, 'screen-saver')
+  })
+
+  test('没有面板时 focusPanel 静默返回', () => {
+    const { manager } = makeManager()
+    assert.doesNotThrow(() => manager.focusPanel())
+  })
+
+  test('focusPanel 在面板不可见时直接返回，不做无效置顶', () => {
+    const { manager } = makeManager()
+    manager.openPanel({ x: 100, y: 100, preferAbove: false })
+    const panel = stub(manager.panel)
+    panel.hide()
+    const before = stubLayers(panel).length
+    manager.focusPanel()
+    assert.equal(stubLayers(panel).length, before, '不可见时不该调用 setAlwaysOnTop')
+  })
+
+  test('focusPanel 在面板可见时置顶并聚焦', () => {
+    const { manager } = makeManager()
+    manager.openPanel({ x: 100, y: 100, preferAbove: false })
+    const panel = stub(manager.panel)
+    panel.show()
+    manager.focusPanel()
+    const layers = stubLayers(panel)
+    assert.equal(layers[layers.length - 1].level, 'screen-saver')
+    assert.equal(panel.isVisible(), true)
+  })
+})

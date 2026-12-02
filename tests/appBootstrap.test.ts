@@ -998,3 +998,57 @@ describe('本地模型补拉（启动 800ms 后）', () => {
     assert.equal(probed, 0, '云端和已有模型的 provider 都不该探测')
   })
 })
+
+describe('实例访问器与边角回调', () => {
+  test('六个 store 访问器在装配后都能取到实例', () => {
+    const h = makeHarness()
+    const instance = h.create()
+    instance.startServices()
+    assert.ok(instance.getSettings(), 'settings 应已创建')
+    assert.ok(instance.getUsage(), 'usage 应已创建')
+    assert.ok(instance.getHistory(), 'history 应已创建')
+    assert.ok(instance.getFavorites(), 'favorites 应已创建')
+    assert.ok(instance.getWindows(), 'windows 应已创建')
+    assert.ok(instance.getSelection(), 'selection 应已创建')
+    assert.ok(instance.getUpdater(), 'updater 应已创建')
+  })
+
+  test('未装配时访问器返回 null，不是抛错', () => {
+    const h = makeHarness()
+    const instance = h.create()
+    assert.equal(instance.getSettings(), null)
+    assert.equal(instance.getUsage(), null)
+    assert.equal(instance.getHistory(), null)
+    assert.equal(instance.getFavorites(), null)
+    assert.equal(instance.getWindows(), null)
+    assert.equal(instance.getSelection(), null)
+    assert.equal(instance.getUpdater(), null)
+  })
+
+  test('shouldAutoDownload 跟随设置里的开关', () => {
+    const h = makeHarness()
+    h.create().startServices()
+    const options = (globalThis as Record<string, unknown>)['__updater'] as {
+      shouldAutoDownload(): boolean
+    }
+    assert.equal(options.shouldAutoDownload(), false)
+  })
+
+  test('更新器的 getLocale 返回当前界面语言', () => {
+    const h = makeHarness()
+    h.create().startServices()
+    const options = (globalThis as Record<string, unknown>)['__updater'] as {
+      getLocale(): string
+    }
+    assert.equal(options.getLocale(), 'zh-CN')
+  })
+
+  test('取词钩子的 onStatus 变化会广播状态', () => {
+    const h = makeHarness()
+    h.create().startServices()
+    h.calls.length = 0
+    const options = (globalThis as Record<string, unknown>)['__selection'] as { onStatus(): void }
+    options.onStatus()
+    assert.ok(h.calls.includes('broadcast:state:changed'))
+  })
+})

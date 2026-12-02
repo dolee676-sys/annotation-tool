@@ -55,7 +55,7 @@ const C8_ARGS = [
  * 2026-12-01 口径建立时的基线：48.83%（292/598）。
  * 补完 windows.ts 与 updates.ts 后升到 52.01%（311/598），阈值随之上调到 52。
  */
-const DEFAULT_MIN_FUNCTIONS = 67
+const DEFAULT_MIN_FUNCTIONS = 70
 
 /**
  * 语句 / 分支 / 行三维的阈值。这三项直接沿用 c8 口径，原因是实测过：

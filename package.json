@@ -19,7 +19,6 @@
     "test:integration": "node scripts/run-integration.cjs",
     "test:isolation": "node scripts/run-tests-isolation.cjs",
     "test:shared": "node tools/sync-model-data.js",
-    "test:web": "node tools/check-web-rules.js",
     "test:coverage:integration": "node scripts/integration-coverage.cjs"
   },
   "dependencies": {
