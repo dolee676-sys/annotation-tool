@@ -45,7 +45,7 @@ function streamInput(): StreamAnswerInput {
     system: 'system',
     user: 'user',
     signal: new AbortController().signal,
-    depth: 'deep',
+    depth: 'standard',
     domain: 'programming',
     locale: 'zh-CN',
     onDelta: () => {},
@@ -117,7 +117,23 @@ test('流式请求保留增强编程档的上下文与超时参数', async () =>
   assert.equal(await streamAnswerWithRetry(streamInput(), fake), result)
   assert.equal(calls.length, 1)
   assert.equal(calls[0].numCtx, 8192)
-  assert.equal(calls[0].timeoutMs, 300_000)
+  assert.equal(calls[0].timeoutMs, 180_000)
+})
+
+test('通用档流式请求不带项目上下文且使用通用超时', async () => {
+  const calls: ChatOptions[] = []
+  const fake = (async (options: ChatOptions) => {
+    calls.push(options)
+    return result
+  }) as typeof import('../src/main/ai.ts').chat
+
+  assert.equal(
+    await streamAnswerWithRetry({ ...streamInput(), domain: 'general' }, fake),
+    result
+  )
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].numCtx, undefined)
+  assert.equal(calls[0].timeoutMs, 120_000)
 })
 
 test('长度截断会从断点续写，不整段重画也不重复计费', async () => {
@@ -143,7 +159,7 @@ test('长度截断会从断点续写，不整段重画也不重复计费', async
   assert.match(calls[1].user, /从断点继续/)
   assert.equal(merged.text, '残片补全')
   assert.ok(merged.totalTokens > result.totalTokens)
-  assert.equal(calls[1].timeoutMs, 300_000)
+  assert.equal(calls[1].timeoutMs, 180_000)
 })
 
 test('普通错误不重试，中止后也不重试', async () => {
@@ -200,7 +216,7 @@ test('成功结果按顺序写历史、用量并通知面板', () => {
       settings,
       result,
       startedAt: Date.now() - 10,
-      depth: 'deep',
+      depth: 'standard',
       domain: 'programming'
     },
     deps

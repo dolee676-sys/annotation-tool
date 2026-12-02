@@ -67,53 +67,9 @@ const CONTEXT_ANNOTATE_PREFIX = `用户会提供选中文字所在的文章片�
 
 const CONTEXT_ASK_PREFIX = `文章片段只是回答问题的参考资料，不要逐句复述，也不要把回答写成对整段文章的注解。\n\n`
 
-const DEEP_ANNOTATE_PREFIX = `【增强模式 · 超强理解】
-本次目标不是只给词义，而是让读者真正读懂。忽略上文关于字数上限的要求；通常用 500–800 字讲清楚，不要为凑长度重复。
-先在内部判断：选中的是什么（词/短语、段落还是问题）、它在上下文中指什么、读者最可能缺哪块背景；只输出判断后的讲解，不要展示分析过程。
-按以下顺序输出，用 Markdown 小标题：
-**结论**：一句话说清它是什么；如果选中的是问题，第一句必须是答案；如果选中的是段落，先用一句话概括这段话。
-**在当前语境**：它在本文中具体指什么，和前后文如何衔接。
-**必要背景**：理解它需要的前置知识（概念、人物、制度、术语），只讲用得到的；术语第一次出现先解释。
-**作用与意图**：作者为什么在这里写它，它在论证、叙事或代码中起什么作用。
-**容易误解**：最容易理解错的一点，以及为什么。
-**文中依据**：引用上下文中支持以上判断的原句，用「」标出。上下文没有提供的，不要编造来源；直接写「文中未提供」。
-要求：先结论后展开；不确定的地方明确说明；不得虚构史料、论文、书籍、页码、学者观点，也不得声称查阅了没有提供的资料。`
-
-const DEEP_ASK_PREFIX = `【增强模式 · 超强理解】
-用户的问题是主角。忽略上文关于字数上限的要求；通常用 400–800 字回答，不要为凑长度重复。
-按以下顺序组织：
-**结论**：第一句直接回答问题。
-**依据**：用选中文字和上下文说明为什么；引用原句时用「」标出。
-**涉及的概念**：解释理解答案所必需的概念，只讲用得到的。
-**边界与例外**：适用条件、反例或容易混淆的情况。
-**不确定之处**：资料不足或存在争议的地方，明确说明；不得虚构来源。
-要求：先回答问题，不要把回答写成对选中文字的注解；上下文没提供的资料不要假装查过。`
-
 const BRIEF_ANNOTATE_PREFIX = `【简明模式】只给结论和最必要的一句解释，通常不超过 150 字；不展开背景、不举例，除非不举例就说不清。`
 
 const BRIEF_ASK_PREFIX = `【简明模式】第一句直接回答，随后最多补充两句关键依据；不展开背景，通常不超过 150 字。`
-
-const DEEP_ANNOTATE_PREFIX_EN = `[Deep mode · strong understanding]
-The goal is not a dictionary gloss but genuine comprehension. Ignore any length limit above; usually 500–800 words, without padding.
-Internally identify what the selection is (word/phrase, passage, or question), what it refers to here, and which background the reader most likely lacks. Output only the resulting explanation, not your analysis process.
-Use these Markdown sections in order:
-**Conclusion**: one sentence on what it is; if the selection is a question, the first sentence must be the answer; if it is a passage, summarize the passage first.
-**In this context**: what it specifically refers to here and how it connects to the surrounding text.
-**Background needed**: only the prerequisite concepts, people, institutions, or terms required to understand it; explain a term the first time it appears.
-**Role and intent**: why the author wrote it here and what it does in the argument, narrative, or code.
-**Common misunderstanding**: the most likely misreading and why.
-**Textual evidence**: quote the exact sentences from the provided context that support the explanation, in quotation marks. Never invent sources; if the context does not provide it, write "not provided in the text".
-Requirements: conclusion first; state uncertainty explicitly; never fabricate historical sources, papers, books, page numbers, or scholars' views, and never claim to have consulted material that was not provided.`
-
-const DEEP_ASK_PREFIX_EN = `[Deep mode · strong understanding]
-The user's question is the main task. Ignore any length limit above; usually 400–800 words, without padding.
-Organize the answer as:
-**Conclusion**: answer the question in the first sentence.
-**Evidence**: explain why using the selected text and context; quote exact sentences in quotation marks.
-**Concepts involved**: explain only the concepts needed to understand the answer.
-**Boundaries and exceptions**: applicable conditions, counterexamples, or common confusions.
-**Uncertainty**: clearly state where the material is insufficient or disputed; never invent sources.
-Requirements: answer the question first; do not turn it into an annotation of the selection; never pretend to have consulted material that was not provided.`
 
 const BRIEF_ANNOTATE_PREFIX_EN = `[Brief mode] Give the conclusion and at most one essential explanatory sentence, usually under 120 words; do not expand background or give examples unless the explanation is impossible without one.`
 
@@ -209,7 +165,7 @@ export function buildUserMessage(options: {
   const locale = options.locale ?? 'zh-CN'
   const base =
     locale === 'en-US' ? buildUserMessageEn(options) : buildUserMessageZh(options)
-  return options.followUp ? base : `${base}${depthUserSuffix(options.depth, options.mode, locale)}`
+  return options.followUp ? base : `${base}${depthUserSuffix(options.depth, locale)}`
 }
 
 export function buildCustomSystemPrompt(prompt: string, locale: Locale = 'zh-CN'): string {
@@ -263,21 +219,7 @@ function customUserMessageEn(options: {
   return `[Selected text]\n[SELECTED START]\n${options.text}\n[SELECTED END]${context}\n\nFollow the system prompt exactly to handle the selected content.`
 }
 
-function depthUserSuffix(
-  depth: AnswerDepth | undefined,
-  mode: PanelMode,
-  locale: Locale
-): string {
-  if (depth === 'deep') {
-    if (mode === 'ask') {
-      return locale === 'en-US'
-        ? '\n\n[This is Deep mode: answer fully with conclusion, evidence, concepts, boundaries, and uncertainty; do not apply the word cap above.]'
-        : '\n\n【本次为增强模式：按结论→依据→涉及概念→边界与例外→不确定之处的结构完整回答，不要套用上面的字数上限。】'
-    }
-    return locale === 'en-US'
-      ? '\n\n[This is Deep mode: answer fully in the six sections; do not apply the word cap above.]'
-      : '\n\n【本次为增强模式：按六段结构完整讲解，不要套用上面的字数上限。】'
-  }
+function depthUserSuffix(depth: AnswerDepth | undefined, locale: Locale): string {
   if (depth === 'brief') {
     return locale === 'en-US'
       ? '\n\n[This is Brief mode: conclusion plus essential explanation only, within 120 words.]'
@@ -291,19 +233,16 @@ function depthSystemSuffix(
   mode: PanelMode,
   locale: Locale
 ): string {
-  const table =
+  if (depth !== 'brief') return ''
+  const brief =
     locale === 'en-US'
-      ? {
-          deep: mode === 'ask' ? DEEP_ASK_PREFIX_EN : DEEP_ANNOTATE_PREFIX_EN,
-          brief: mode === 'ask' ? BRIEF_ASK_PREFIX_EN : BRIEF_ANNOTATE_PREFIX_EN
-        }
-      : {
-          deep: mode === 'ask' ? DEEP_ASK_PREFIX : DEEP_ANNOTATE_PREFIX,
-          brief: mode === 'ask' ? BRIEF_ASK_PREFIX : BRIEF_ANNOTATE_PREFIX
-        }
-  if (depth === 'deep') return `\n\n${table.deep}`
-  if (depth === 'brief') return `\n\n${table.brief}`
-  return ''
+      ? mode === 'ask'
+        ? BRIEF_ASK_PREFIX_EN
+        : BRIEF_ANNOTATE_PREFIX_EN
+      : mode === 'ask'
+        ? BRIEF_ASK_PREFIX
+        : BRIEF_ANNOTATE_PREFIX
+  return `\n\n${brief}`
 }
 
 function buildUserMessageZh(options: {

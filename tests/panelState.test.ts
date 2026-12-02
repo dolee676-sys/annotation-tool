@@ -14,7 +14,7 @@ test('面板 reset 载荷带齐检查开关与替换标志', () => {
     mode: 'ask',
     providerId: 'p',
     model: 'm',
-    depth: 'deep',
+    depth: 'standard',
     domain: 'programming',
     lightCheck: true
   } as const
@@ -36,7 +36,7 @@ test('面板 reset 载荷带齐检查开关与替换标志', () => {
     providerId: 'p',
     providerName: '服务商',
     model: 'm',
-    depth: 'deep',
+    depth: 'standard',
     domain: 'programming',
     fullProjectDiagnosis: true,
     lightCheck: true,
@@ -44,9 +44,11 @@ test('面板 reset 载荷带齐检查开关与替换标志', () => {
   })
 })
 
-test('上下文裁剪：增强档完整，其他档围绕选中位置', () => {
+test('上下文裁剪：围绕选中位置截取，已删除的增强档不再特殊处理', () => {
   const full = `${'x'.repeat(100)}TARGET${'y'.repeat(100)}`
-  assert.equal(contextForDepth(full, 'TARGET', 'deep', 20), full)
+  const removed = contextForDepth(full, 'TARGET', 'deep', 20)
+  assert.ok(removed.includes('TARGET'))
+  assert.ok(removed.length < full.length)
   const brief = contextForDepth(full, 'TARGET', 'standard', 10)
   assert.ok(brief.includes('TARGET'))
   assert.ok(brief.length < full.length)

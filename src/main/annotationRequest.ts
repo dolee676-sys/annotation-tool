@@ -72,15 +72,8 @@ export async function streamAnswerWithRetry(
   input: StreamAnswerInput,
   request: typeof chat = chat
 ): Promise<ChatResult> {
-  const numCtx = input.domain === 'programming' || input.depth === 'deep' ? 8192 : undefined
-  const timeoutMs =
-    input.domain === 'programming'
-      ? input.depth === 'deep'
-        ? 300_000
-        : 180_000
-      : input.depth === 'deep'
-        ? 180_000
-        : 120_000
+  const numCtx = input.domain === 'programming' ? 8192 : undefined
+  const timeoutMs = input.domain === 'programming' ? 180_000 : 120_000
   let firstStreamed = false
   let streamed = ''
   try {

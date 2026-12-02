@@ -386,7 +386,7 @@ test('上下文注解把选中文字放在文章片段之前，避免模型转�
   assert.doesNotMatch(message, /\*\*词义\*\*/)
 })
 
-test('增强模式使用六段式深解，并在用户消息里突破字数上限', () => {
+test('已删除的增强档不再产生专属提示词，简明档仍然生效', () => {
   const system = buildSystemPrompt({
     mode: 'annotate',
     annotatePrompt: '控制在 300 字以内。',
@@ -394,10 +394,7 @@ test('增强模式使用六段式深解，并在用户消息里突破字数上�
     selectionText: 'init()',
     depth: 'deep'
   })
-  assert.match(system, /增强模式/)
-  assert.match(system, /文中依据/)
-  assert.match(system, /不得虚构/)
-  assert.match(system, /容易误解/)
+  assert.doesNotMatch(system, /增强模式|文中依据|不得虚构|容易误解/)
 
   const message = buildUserMessage({
     mode: 'annotate',
@@ -406,8 +403,7 @@ test('增强模式使用六段式深解，并在用户消息里突破字数上�
     contextChars: 300,
     depth: 'deep'
   })
-  assert.match(message, /本次为增强模式/)
-  assert.match(message, /不要套用上面的字数上限/)
+  assert.doesNotMatch(message, /本次为增强模式|不要套用上面的字数上限/)
 
   const brief = buildSystemPrompt({
     mode: 'annotate',
@@ -426,7 +422,7 @@ test('增强模式使用六段式深解，并在用户消息里突破字数上�
     depth: 'deep'
   })
   assert.match(askDeep, /用户的问题是主角/)
-  assert.match(askDeep, /边界与例外/)
+  assert.doesNotMatch(askDeep, /边界与例外/)
 
   const followUp = buildSystemPrompt({
     mode: 'ask',
@@ -436,9 +432,7 @@ test('增强模式使用六段式深解，并在用户消息里突破字数上�
     followUp: true
   })
   assert.match(followUp, /直接回答当前问题/)
-  assert.doesNotMatch(followUp, /边界与例外/)
-  assert.doesNotMatch(followUp, /\*\*结论\*\*/)
-  assert.doesNotMatch(followUp, /词义 → 在当前语境 → 作用/)
+  assert.doesNotMatch(followUp, /边界与例外|词义 → 在当前语境 → 作用/)
 
   const followUpMessage = buildUserMessage({
     mode: 'ask',
@@ -448,8 +442,7 @@ test('增强模式使用六段式深解，并在用户消息里突破字数上�
     depth: 'deep',
     followUp: true
   })
-  assert.doesNotMatch(followUpMessage, /本次为增强模式/)
-  assert.doesNotMatch(followUpMessage, /先给出结论，再说明依据/)
+  assert.doesNotMatch(followUpMessage, /本次为增强模式|先给出结论，再说明依据/)
   const normalMessage = buildUserMessage({
     mode: 'ask',
     text: 'init()',
@@ -457,8 +450,7 @@ test('增强模式使用六段式深解，并在用户消息里突破字数上�
     contextChars: 300,
     depth: 'deep'
   })
-  assert.match(normalMessage, /本次为增强模式/)
-  assert.doesNotMatch(normalMessage, /先给出结论，再说明依据/)
+  assert.doesNotMatch(normalMessage, /本次为增强模式|先给出结论，再说明依据/)
 })
 
 test('编程模式自定义提示词不叠加内置结构', () => {

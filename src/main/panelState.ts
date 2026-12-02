@@ -100,10 +100,9 @@ export function isDomainMode(value: unknown): value is DomainMode {
 export function contextForDepth(
   full: string,
   selected: string,
-  depth: AnswerDepth,
+  _depth: AnswerDepth,
   baseChars: number
 ): string {
-  if (depth === 'deep') return full
   const needle = selected.trim()
   if (!needle) return full.slice(0, Math.min(full.length, baseChars * 2 + 1200))
   const center = full.length / 2

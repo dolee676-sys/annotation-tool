@@ -351,18 +351,11 @@ const EN: Record<string, string> = {
   '默认用于新的注解和提问': 'Default for new annotations and questions',
   '简明只给结论和关键解释；标准按词义、语境和作用讲解。':
     'Brief gives only the conclusion and key explanation; Standard explains meaning, context, and role.',
-  '增强模式会读取更大范围的上下文（需开启「结合上下文」），并按「结论 → 语境 → 背景 → 作用 → 易误点 → 文中依据」讲解；更慢，也更费 token。面板上可随时一键切换当前会话。':
-    'Deep mode reads a wider context (requires “With context”) and explains in six sections: conclusion → context → background → role → common misunderstanding → textual evidence. It is slower and uses more tokens. You can switch the current panel at any time.',
   '简明': 'Brief',
   '标准': 'Standard',
   '增强': 'Deep',
   '只给结论和关键解释，约 150 字。': 'Conclusion and key explanation only, about 150 characters.',
   '词义 → 语境 → 作用，约 300 字。': 'Meaning → context → role, about 300 characters.',
-  '扩大上下文，六段式深解，约 500–800 字。':
-    'Wider context and a six-section deep explanation, about 500–800 characters.',
-  '关闭增强理解，回到标准': 'Turn off deep mode and return to standard',
-  '增强理解：扩大上下文，按六段式深解':
-    'Deep understanding: wider context and a six-section explanation',
   '通用': 'General',
   '编程': 'Programming',
   '首页': 'Home',

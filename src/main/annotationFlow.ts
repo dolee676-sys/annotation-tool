@@ -62,7 +62,6 @@ import type {
 } from '../shared/types.ts'
 
 const isSelftest = process.argv.includes('--selftest')
-const DEEP_CONTEXT_CHARS = 900
 
 export interface FlowDeps {
   settings: SettingsStore
