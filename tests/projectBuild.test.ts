@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import test from 'node:test'
 import {
+  collectDescendantPids,
   decodeProjectBuildOutput,
   detectProjectBuild,
   resolveBuildCommand,
@@ -145,26 +146,48 @@ test('编译中途取消会停止进程且不会输出后续结果', async () =>
   try {
     writeFakeMavenWrapper(
       root,
-      'ping -n 6 127.0.0.1 >nul\r\necho LATE_MARKER',
-      'sleep 5\necho LATE_MARKER'
+      'ping -n 3 127.0.0.1 >nul && echo LATE_MARKER > marker.txt',
+      'sleep 2 && echo LATE_MARKER > marker.txt'
     )
     const controller = new AbortController()
     const started = Date.now()
     const pending = runProjectBuild(root, {
       confirmWrapper: () => true,
-      signal: controller.signal
+      signal: controller.signal,
+      // 真实快照走常驻 PowerShell runtime（idle 5 分钟才退出），测试进程里会把
+      // `node --test` 一直挂到 idle 退出，所以这里注入空表走 taskkill /T 兜底分支；
+      // proctree 协议与热态路径分别由 powershellRuntime.test.ts 和 selftest 覆盖。
+      snapshotProcesses: async () => []
     })
-    setTimeout(() => controller.abort(), 500)
+    setTimeout(() => controller.abort(), 300)
     const result = await pending
     assert.equal(result.ran, true)
     assert.equal(result.success, false)
     assert.match(result.error ?? '', /已取消/)
     assert.doesNotMatch(result.output, /LATE_MARKER/)
     assert.ok(Date.now() - started < 5000)
+    // 只看 output 不足以证明进程真的停了：被杀前已缓冲的输出同样会进 result。
+    // 等过原定的 2 秒后确认没有「活下来才写」的产物。
+    await new Promise((resolve) => setTimeout(resolve, 2500))
+    assert.equal(existsSync(join(root, 'marker.txt')), false, '取消后子进程仍在写文件')
   } finally {
-    await new Promise((resolve) => setTimeout(resolve, 1500))
+    await new Promise((resolve) => setTimeout(resolve, 500))
     cleanup(root)
   }
+})
+
+test('进程树收集包含隔代子孙且不越界', () => {
+  const nodes = [
+    { ProcessId: 10, ParentProcessId: 1 },
+    { ProcessId: 11, ParentProcessId: 10 },
+    { ProcessId: 12, ParentProcessId: 11 },
+    { ProcessId: 13, ParentProcessId: 11 },
+    { ProcessId: 20, ParentProcessId: 1 }
+  ]
+  assert.deepEqual(collectDescendantPids(nodes, 10).sort((a, b) => a - b), [11, 12, 13])
+  assert.deepEqual(collectDescendantPids(nodes, 20), [])
+  assert.deepEqual(collectDescendantPids(nodes, 999), [])
+  assert.deepEqual(collectDescendantPids([], 10), [])
 })
 
 test('系统 mvn 项目也要先确认，取消时不执行', async () => {

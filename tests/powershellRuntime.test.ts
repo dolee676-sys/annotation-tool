@@ -316,6 +316,35 @@ test('常驻运行时：dispose 后再次 dispose 幂等', async () => {
   assert.ok(true)
 })
 
+test('常驻运行时：proctree 返回进程父子表', async () => {
+  const { runtime, children, requestsOf } = createHarness()
+  try {
+    const promise = runtime.queryProcessTree(5000)
+    await wait(20)
+    const request = requestsOf(0).find((item) => item.op === 'proctree')
+    assert.ok(request, '应发出 proctree 请求')
+    const payload = [{ ProcessId: 10, ParentProcessId: 1 }, { ProcessId: 11, ParentProcessId: 10 }]
+    children[0].stdout.write(`${JSON.stringify({ id: request.id, ok: true, data: payload })}\n`)
+    assert.deepEqual(await promise, payload)
+  } finally {
+    runtime.dispose()
+  }
+})
+
+test('常驻运行时：proctree 返回非数组时降级为空数组', async () => {
+  const { runtime, children, requestsOf } = createHarness()
+  try {
+    const promise = runtime.queryProcessTree(5000)
+    await wait(20)
+    const request = requestsOf(0).find((item) => item.op === 'proctree')
+    assert.ok(request, '应发出 proctree 请求')
+    children[0].stdout.write(`${JSON.stringify({ id: request.id, ok: true, data: null })}\n`)
+    assert.deepEqual(await promise, [])
+  } finally {
+    runtime.dispose()
+  }
+})
+
 // ── 集成测试：真实 spawn powershell.exe（win32 专用） ─────────────────────
 const integrationSkip =
   process.platform !== 'win32' || process.env.ZHUJIE_SKIP_PS_INTEGRATION === '1'

@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { delimiter, isAbsolute, join } from 'node:path'
+import { powershellRuntime } from './powershellRuntime.ts'
 
 export type ProjectBuildKind = 'maven' | 'gradle'
 
@@ -80,16 +81,103 @@ export function resolveBuildCommand(
   return { command, error: `没有在 PATH 中找到 ${command}，本轮不执行编译；请安装后重试。` }
 }
 
-function killBuildTree(child: ReturnType<typeof spawn>): void {  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return
-  if (process.platform === 'win32') {
-    const killer = spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
+interface ProcessNode {
+  ProcessId?: number
+  ParentProcessId?: number
+}
+
+/** 按父子关系收集 rootPid 的全部子孙（含隔代），顺序不保证，调用方负责自底向上。 */
+export function collectDescendantPids(nodes: ProcessNode[], rootPid: number): number[] {
+  const childrenOf = new Map<number, number[]>()
+  for (const node of nodes) {
+    const pid = node.ProcessId
+    const parent = node.ParentProcessId
+    if (typeof pid !== 'number' || typeof parent !== 'number') continue
+    const list = childrenOf.get(parent)
+    if (list) list.push(pid)
+    else childrenOf.set(parent, [pid])
+  }
+  const result: number[] = []
+  const stack = [...(childrenOf.get(rootPid) ?? [])]
+  while (stack.length > 0) {
+    const pid = stack.pop() as number
+    result.push(pid)
+    const kids = childrenOf.get(pid)
+    if (kids) stack.push(...kids)
+  }
+  return result
+}
+
+function taskkill(pid: number, tree = false): void {
+  const args = tree ? ['/PID', String(pid), '/T', '/F'] : ['/PID', String(pid), '/F']
+  const killer = spawn('taskkill', args, {
+    windowsHide: true,
+    stdio: 'ignore'
+  })
+  killer.on('error', () => {
+    /* 进程可能已自行退出 */
+  })
+}
+
+/**
+ * Windows 下停止整棵编译进程树。
+ *
+ * 不能只依赖 `taskkill /T /F`：实测它只杀到 java 一层，
+ * `mvn.cmd → java → cmd/ping` 里的孙进程会留下孤儿继续跑完，
+ * 于是「取消编译」后构建产物照样生成（selftest 的 marker.txt 就是这么漏的）。
+ *
+ * 因此先取一次全量父子快照（此时链还完整），再自底向上逐个强杀，
+ * 避免父进程先死、子进程被 reparent 后失去关联。
+ *
+ * 快照走常驻 PowerShell runtime 的 `proctree`：用户划词打开面板时 runtime 已被预热，
+ * 取消编译通常几十毫秒就能拿到；冷态最多等 2.5 秒，3 秒后仍拿不到就用 taskkill /T /F 止损，
+ * 绝不能出现「点了取消但编译一直跑」。
+ */
+function killBuildTree(
+  child: ReturnType<typeof spawn>,
+  snapshotProcesses?: () => Promise<ProcessNode[]>
+): void {
+  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return
+  const rootPid = child.pid
+  if (process.platform !== 'win32') {
+    child.kill('SIGTERM')
+    return
+  }
+  let fallbackUsed = false
+  /** 快照失败/超时/为空时的兜底：用系统命令整树强杀，保证「取消」至少能停掉已知子树。 */
+  const runFallback = (): void => {
+    if (fallbackUsed) return
+    fallbackUsed = true
+    const killer = spawn('taskkill', ['/pid', String(rootPid), '/T', '/F'], {
       windowsHide: true,
       stdio: 'ignore'
     })
     killer.on('error', () => child.kill())
-    return
   }
-  child.kill('SIGTERM')
+  const fallbackTimer = setTimeout(runFallback, 3000)
+  fallbackTimer.unref()
+  const provider = snapshotProcesses ?? (() => powershellRuntime.queryProcessTree(2500))
+  // 包一层 Promise.resolve：注入的 provider 若是同步函数且直接抛错，不加这层会逃出 catch。
+  Promise.resolve()
+    .then(provider)
+    .then((nodes) => {
+      clearTimeout(fallbackTimer)
+      const descendants = collectDescendantPids(nodes, rootPid)
+      // 快照为空说明 runtime 不可用或输出异常，退回系统命令兜底。
+      if (descendants.length === 0) {
+        runFallback()
+        return
+      }
+      // 自底向上：先叶子后父，父进程先死会让子进程被 reparent 后失联。
+      // 每个 PID 都带 /T：快照到终止之间 mvn 可能刚拉起 JVM/子进程，
+      // 单杀该 PID 会留下未入快照的孤儿，/T 能顺带带走它当时的子树。
+      for (const pid of descendants.reverse()) taskkill(pid, true)
+      taskkill(rootPid, true)
+    })
+    .catch(() => {
+      clearTimeout(fallbackTimer)
+      runFallback()
+    })
 }
 
 export function decodeProjectBuildOutput(output: Buffer): string {
@@ -108,6 +196,8 @@ export function runProjectBuild(
   options: {
     timeoutMs?: number
     signal?: AbortSignal
+    /** 测试注入：取进程父子表，用于取消时整树终止；默认走常驻 PowerShell runtime。 */
+    snapshotProcesses?: () => Promise<ProcessNode[]>
     confirmWrapper?: (command: string, projectPath: string) => boolean | Promise<boolean>
     confirmBuild?: (
       command: string,
@@ -190,7 +280,11 @@ function executeBuild(
   projectPath: string,
   detected: ProjectBuildCommand,
   command: string,
-  options: { timeoutMs?: number; signal?: AbortSignal }
+  options: {
+    timeoutMs?: number
+    signal?: AbortSignal
+    snapshotProcesses?: () => Promise<ProcessNode[]>
+  }
 ): Promise<ProjectBuildResult> {
   const spawnSpec = buildSpawn(command, detected.args)
 
@@ -223,7 +317,7 @@ function executeBuild(
 
     const timeout = setTimeout(() => {
       timedOut = true
-      killBuildTree(child)
+      killBuildTree(child, options.snapshotProcesses)
       finish({
         success: false,
         timedOut: true,
@@ -253,7 +347,7 @@ function executeBuild(
 
     if (options.signal) {
       abortHandler = (): void => {
-        killBuildTree(child)
+        killBuildTree(child, options.snapshotProcesses)
         finish({
           success: false,
           timedOut: false,

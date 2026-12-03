@@ -120,10 +120,12 @@ export async function runGuiAcceptance(deps: GuiAcceptanceDeps): Promise<void> {
     join(reference, 'src/main/java/com/example/conduit/service/JwtService.java'),
     `package com.example.conduit.service;\n\npublic class JwtService {\n    // REFERENCE_IMPL_MARKER\n    public String issue() { return "reference"; }\n}\n`
   )
+  // 慢编译夹具里必须用 && 而不是 &：取消时 ping 会被强杀，& 是无条件连接符，
+  // cmd 仍会执行后面的 echo，于是「已取消」和「产物已生成」同时成立，断言永远失败。
   const slow = join(root, 'slow')
   write(
     join(slow, 'pom.xml'),
-    `<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion><groupId>com.example</groupId><artifactId>gui-slow</artifactId><version>1.0.0</version><build><plugins><plugin><groupId>org.codehaus.mojo</groupId><artifactId>exec-maven-plugin</artifactId><version>3.1.0</version><executions><execution><phase>generate-sources</phase><goals><goal>exec</goal></goals><configuration><executable>cmd</executable><arguments><argument>/c</argument><argument>ping -n 6 127.0.0.1 &gt;nul &amp; echo done &gt; marker.txt</argument></arguments></configuration></execution></executions></plugin></plugins></build></project>`
+    `<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion><groupId>com.example</groupId><artifactId>gui-slow</artifactId><version>1.0.0</version><build><plugins><plugin><groupId>org.codehaus.mojo</groupId><artifactId>exec-maven-plugin</artifactId><version>3.1.0</version><executions><execution><phase>generate-sources</phase><goals><goal>exec</goal></goals><configuration><executable>cmd</executable><arguments><argument>/c</argument><argument>ping -n 6 127.0.0.1 &gt;nul &amp;&amp; echo done &gt; marker.txt</argument></arguments></configuration></execution></executions></plugin></plugins></build></project>`
   )
 
   try {

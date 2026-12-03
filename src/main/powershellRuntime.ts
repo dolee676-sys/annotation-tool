@@ -23,7 +23,13 @@ import type { ChildProcess } from 'node:child_process'
 import { logError } from './logger.ts'
 
 /** 支持的操作类型（init 由运行时内部使用，不对调用方暴露）。 */
-export type PowershellOp = 'ping' | 'title' | 'selection'
+export type PowershellOp = 'ping' | 'title' | 'selection' | 'proctree'
+
+/** 进程父子表的一行，字段名与 PowerShell 输出保持一致。 */
+export interface ProcessTreeEntry {
+  ProcessId: number
+  ParentProcessId: number
+}
 
 /** 请求 payload：单行 JSON 写入子进程 stdin。 */
 interface RuntimeRequest {
@@ -343,6 +349,10 @@ while ($true) {
       'selection' {
         $data = Invoke-SelectionOp ([int]$req.args.pointX) ([int]$req.args.pointY) ([int]$req.args.before) ([int]$req.args.after) ([string]$req.args.selectedB64)
       }
+      'proctree' {
+        # 只取两列，进程多时能显著减小序列化体积。
+        $data = @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId | ForEach-Object { @{ ProcessId = [int]$_.ProcessId; ParentProcessId = [int]$_.ParentProcessId } })
+      }
       default { $ok = $false; $errorText = 'unknown-op' }
     }
   } catch {
@@ -451,6 +461,16 @@ export class PowershellRuntime {
   /** 当前是否可用（未冷却、未销毁）。主要用于测试与诊断。 */
   get available(): boolean {
     return !this.disposed && !this.inCooldown
+  }
+
+  /**
+   * 取系统进程父子表，供「取消编译」这类需要整树终止的场景使用。
+   * 冷启动仍要等 PowerShell 起来（约 700ms），但热态（刚划过词）通常几十毫秒内返回；
+   * 调用方负责在失败或超时时退回 taskkill /T。
+   */
+  async queryProcessTree(timeoutMs = 2000): Promise<ProcessTreeEntry[]> {
+    const data = await this.request<ProcessTreeEntry[]>('proctree', {}, timeoutMs)
+    return Array.isArray(data) ? data : []
   }
 
   /** 释放运行时：清空定时器、kill 子进程、移除进程退出钩子。 */
