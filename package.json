@@ -18,6 +18,7 @@
     "dist": "electron-vite build && electron-builder --win --x64",
     "test:integration": "node scripts/run-integration.cjs",
     "test:isolation": "node scripts/run-tests-isolation.cjs",
+    "test:gui-checklist": "node scripts/gui-checklist.cjs",
     "test:shared": "node tools/sync-model-data.js",
     "test:coverage:integration": "node scripts/integration-coverage.cjs"
   },
