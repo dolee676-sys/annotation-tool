@@ -6,10 +6,12 @@
  * `createTrustedHandle`，不必先装配整套服务。
  *
  * 依赖方向：只被 `appBootstrap.ts` 引用，不反向依赖它（本文件自己声明
- * 窄接口，靠结构化类型对齐，避免出现 import 环）。
+ * 窄接口，靠结构化类型对齐，避免出现 import 环）。IPC 端口的规范形状集中在
+ * `appPorts.ts`（`import type` 编译后擦除，不产生运行时 require）。
  */
 
 import { join } from 'node:path'
+import type { HandlePort, IpcListener, IpcMainPort } from './appPorts.ts'
 
 /** 只写校验用到的字段，避免把整个 Electron IpcMainInvokeEvent 类型面拖进来。 */
 export interface IpcInvokeEventLike {
@@ -18,18 +20,16 @@ export interface IpcInvokeEventLike {
 
 /** 信任包装需要的外部依赖（appBootstrap 的 deps 结构化兼容）。 */
 export interface IpcGuardDeps {
-  ipcMain: {
-    handle(channel: string, listener: (event: IpcInvokeEventLike, ...args: never[]) => unknown): void
-  }
+  ipcMain: IpcMainPort
   rendererFileUrl(indexPath: string): string
   isTrustedRendererUrl(url: string, appFileUrl: string, devUrl?: string): boolean
 }
 
 /** 与 appBootstrap 的 HandleLike 同形：包装后的注册函数。 */
-export type TrustedHandleLike = (
-  channel: string,
-  listener: (event: IpcInvokeEventLike, ...args: never[]) => unknown
-) => void
+export type TrustedHandleLike = HandlePort
+
+/** 监听器端口别名：本模块只透传，不关心具体参数形状。 */
+export type { IpcListener }
 
 /**
  * 校验事件来源是否可信；不可信直接抛错，让调用链在这里断掉，

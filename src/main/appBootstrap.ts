@@ -27,6 +27,9 @@ import { mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AppState, SettingsView } from '../shared/types.ts'
 import type { Locale } from '../shared/i18n.ts'
+import type { AppIpcPorts, FlowPorts, HandlePort, IpcMainPort } from './appPorts.ts'
+import type { SelectionHandlers } from './selectionCore.ts'
+import type { UpdateManagerOptions } from './updates.ts'
 import { buildAppState } from './appLogic.ts'
 import { createTrustedHandle } from './appBootstrapIpc.ts'
 import { createUpdatePrompt } from './appBootstrapUpdatePrompt.ts'
@@ -37,6 +40,7 @@ import {
   type CreatedServices,
   type SafeStorageLike,
   type SelectionLike,
+  type SettingsCrypto,
   type SettingsStoreLike,
   type StoreLike,
   type UpdaterLike,
@@ -49,8 +53,14 @@ import {
  */
 export type {
   AppEntryLike,
+  AppIpcPorts,
+  FlowPorts,
+  HandlePort,
+  IpcListener,
+  IpcMainPort,
   SafeStorageLike,
   SelectionLike,
+  SettingsCrypto,
   SettingsStoreLike,
   StoreLike,
   UpdaterLike,
@@ -81,13 +91,12 @@ export interface SessionLike {
   }
 }
 
-export interface IpcMainLike {
-  handle(channel: string, listener: (event: IpcInvokeEvent, ...args: never[]) => unknown): void
-}
-
-export interface IpcInvokeEvent {
-  senderFrame?: { url?: string } | null
-}
+/**
+ * IPC 端口的规范形状在 `appPorts.ts`：监听器拿到的是真实 Electron 事件，
+ * 参数不建模（`unknown[]`）。以前这里自制的窄事件 + `...args: never[]`
+ * 与真实 `ipcMain` 结构上无法对齐，导致 index.ts 必须写 `as never`。
+ */
+export type IpcMainLike = IpcMainPort
 
 export interface DialogLike {
   showMessageBox(
@@ -128,7 +137,7 @@ export interface AppBootstrapDeps {
   /** selftest 清理临时目录用的 rm，可注入假实现（默认 node:fs.rmSync）。 */
   rmSyncForSelftest?(path: string, options: { recursive: boolean; force: boolean }): void
 
-  createSettingsStore(path: string, crypto: { encrypt(k: string): string; decrypt(v: string): string }): SettingsStoreLike
+  createSettingsStore(path: string, crypto: SettingsCrypto): SettingsStoreLike
   createUsageStore(path: string): StoreLike
   createHistoryStore(path: string): StoreLike
   createFavoriteStore(path: string): StoreLike
@@ -137,14 +146,14 @@ export interface AppBootstrapDeps {
     isEnabled: () => boolean,
     getLocale: () => Locale
   ): WindowManagerLike
-  createUpdater(options: Record<string, unknown>): UpdaterLike
-  createSelection(options: Record<string, unknown>): SelectionLike
+  createUpdater(options: UpdateManagerOptions): UpdaterLike
+  createSelection(options: SelectionHandlers): SelectionLike
 
   configureLogger(dir: string): void
-  registerAppIpc(handle: HandleLike, deps: unknown): void
-  initAnnotationFlow(deps: unknown): void
-  handleSelection: unknown
-  handleMouseDown: unknown
+  registerAppIpc(handle: HandleLike, deps: AppIpcPorts): void
+  initAnnotationFlow(deps: FlowPorts): void
+  handleSelection: SelectionHandlers['onSelection']
+  handleMouseDown: SelectionHandlers['onMouseDown']
   hideChip(): void
   abortActiveAnnotation(): void
   listInstalledApps(force: boolean): Promise<AppEntryLike[]> | AppEntryLike[]
@@ -163,10 +172,8 @@ export interface AppBootstrapDeps {
   onServicesReady?(instance: AppInstance): void
 }
 
-export type HandleLike = (
-  channel: string,
-  listener: (event: IpcInvokeEvent, ...args: never[]) => unknown
-) => void
+/** 经过信任包装的注册函数端口（规范形状见 appPorts.ts）。 */
+export type HandleLike = HandlePort
 
 /** createApp 暴露给 index.ts 与测试的接口。 */
 export interface AppInstance {

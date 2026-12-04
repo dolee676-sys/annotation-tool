@@ -12,97 +12,55 @@
  * 在这里变成工厂局部常量；appBootstrap 侧通过返回值拿走实例继续编排。
  *
  * 依赖方向：只被 `appBootstrap.ts` 引用，不反向依赖它。
- * 类型全部在本文件内用「窄接口」声明，与 appBootstrap 的同名类型结构化对齐。
+ * 端口类型（窄接口、IPC 注册函数、服务接线表）集中在 `appPorts.ts`；
+ * 本文件只声明「服务创建」自身的编排类型，并从 appPorts 再导出一次，
+ * 保持既有 import 位置不变。
  */
 
-import type { AppState, ProviderView, SettingsView } from '../shared/types.ts'
-import type { StoredSettings } from './settings.ts'
+import type { AppState } from '../shared/types.ts'
 import type { Locale } from '../shared/i18n.ts'
+import type { RawSelection, SelectionHandlers } from './selectionCore.ts'
+import type { UpdateManagerOptions } from './updates.ts'
+import type {
+  AppEntryLike,
+  AppIpcPorts,
+  FlowPorts,
+  HandlePort,
+  SafeStorageLike,
+  SelectionLike,
+  ServicesApp,
+  SettingsCrypto,
+  SettingsStoreLike,
+  StoreLike,
+  UpdaterLike,
+  WindowManagerLike
+} from './appPorts.ts'
 
-/** 自测用的假应用列表（仅 `--selftest` + ZHUJIE_DEMO_APPS=1 时生效）。 */
-export interface AppEntryLike {
-  processName: string
-  name: string
-  running: boolean
-  installed: boolean
-  title?: string
-}
+/**
+ * 端口类型统一从 `appPorts.ts` 再导出：既有调用方（appBootstrap、测试）
+ * 继续按原路径 import，不必跟着搬家。
+ */
+export type {
+  AppEntryLike,
+  AppIpcPorts,
+  FlowPorts,
+  HandlePort,
+  IpcListener,
+  IpcMainPort,
+  SafeStorageLike,
+  SelectionLike,
+  ServicesApp,
+  SettingsCrypto,
+  SettingsStoreLike,
+  StoreLike,
+  UpdaterLike,
+  WindowManagerLike
+} from './appPorts.ts'
 
-/** Store 与服务：只声明装配时用到的成员，具体实现见各自的模块。 */
-export interface SettingsStoreLike {
-  get(): StoredSettings
-  update(patch: Record<string, unknown>): void
-  flush(): boolean
-  getLastWriteError(): string | undefined
-  getView(): SettingsView
-  getProvidersView(): ProviderView[]
-  apiKey(providerId: string): string
-  setModels(providerId: string, models: string[]): void
-}
-
-export interface StoreLike {
-  clear?: () => void
-}
-
-export interface SafeStorageLike {
-  isEncryptionAvailable(): boolean
-  encryptString(plain: string): Buffer
-  decryptString(encrypted: Buffer): string
-}
-
-export interface WindowManagerLike {
-  chip: unknown
-  panel: { isDestroyed(): boolean; isFocused(): boolean } | null
-  settings: { isDestroyed(): boolean; isVisible(): boolean; webContents: { send(...a: unknown[]): void } } | null
-  createChip(): void
-  createTray(): void
-  broadcast(channel: string, payload?: unknown): void
-  openSettings(): void
-  closePanel(): void
-  markQuitting(): void
-}
-
-export interface UpdaterLike {
-  getStatus(): { phase: string; releaseUrl?: string }
-  readApplyResult(): { ok: boolean; message?: string } | null
-  reportApplyResult(result: { ok: boolean; message?: string }): void
-  check(): Promise<unknown>
-  download(): Promise<unknown>
-}
-
-export interface SelectionLike {
-  status: string
-  error?: string
-  start(): void
-  stop(): void
-  restart(): void
-}
-
-/** 服务创建阶段用到的 app 能力子集（AppLike 的结构化窄化）。 */
-export interface ServicesApp {
-  getPath(name: string): string
-  getVersion(): string
-  readonly isPackaged: boolean
-  setAccessibilitySupportEnabled(enabled: boolean): void
-  setLoginItemSettings(settings: { openAtLogin: boolean; path: string; args: string[] }): void
-  quit(): void
-}
-
-/** 只写用到的字段，与 appBootstrapIpc 的 IpcInvokeEventLike 同形。 */
-export interface ServicesIpcEvent {
-  senderFrame?: { url?: string } | null
-}
-
-/** 与 appBootstrap 的 HandleLike 同形：经过信任包装的 IPC 注册函数。 */
-export type ServicesHandle = (
-  channel: string,
-  listener: (event: ServicesIpcEvent, ...args: never[]) => unknown
-) => void
-
-/** createSettingsStore 的第二个参数（API Key 加解密适配器）。 */
-export interface SettingsCrypto {
-  encrypt(k: string): string
-  decrypt(v: string): string
+/** 鼠标点位端口：与 `selectionCore` 的 `MousePoint` 同形，避免为此引入运行时依赖。 */
+export interface MousePointPort {
+  x: number
+  y: number
 }
 
 /** 服务创建所需的全部外部依赖（AppBootstrapDeps 的结构化子集）。 */
@@ -122,14 +80,16 @@ export interface ServicesContext {
     isEnabled: () => boolean,
     getLocale: () => Locale
   ): WindowManagerLike
-  createUpdater(options: Record<string, unknown>): UpdaterLike
-  createSelection(options: Record<string, unknown>): SelectionLike
+  /** 更新器选项就是 `UpdateManagerOptions`：回调逐个对齐，不再用不透明对象。 */
+  createUpdater(options: UpdateManagerOptions): UpdaterLike
+  /** 取词钩子选项就是 `SelectionHandlers`（纯接口，真实类与测试假实现都能直接赋值）。 */
+  createSelection(options: SelectionHandlers): SelectionLike
 
   configureLogger(dir: string): void
-  registerAppIpc(handle: ServicesHandle, deps: unknown): void
-  initAnnotationFlow(deps: unknown): void
-  handleSelection: unknown
-  handleMouseDown: unknown
+  registerAppIpc(handle: HandlePort, deps: AppIpcPorts): void
+  initAnnotationFlow(deps: FlowPorts): void
+  handleSelection(data: RawSelection): void
+  handleMouseDown(point: MousePointPort): void
   hideChip(): void
   abortActiveAnnotation(): void
   listInstalledApps(force: boolean): Promise<AppEntryLike[]> | AppEntryLike[]
@@ -148,7 +108,7 @@ export interface ServicesHooks {
   state(): AppState
   applySideEffects(patch: { enabled?: boolean; launchAtLogin?: boolean }): void
   ensureSettingsSaved(): void
-  handle: ServicesHandle
+  handle: HandlePort
 }
 
 /** createServices 的产物：七个服务实例，appBootstrap 拿去赋回闭包变量。 */

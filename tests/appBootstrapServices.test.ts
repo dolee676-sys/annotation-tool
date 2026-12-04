@@ -17,6 +17,8 @@ import {
   type ServicesContext,
   type ServicesHooks
 } from '../src/main/appBootstrapServices.ts'
+import type { SelectionHandlers } from '../src/main/selectionCore.ts'
+import type { UpdateManagerOptions } from '../src/main/updates.ts'
 
 interface Harness {
   /** 直接暴露给用例：需要在 create() 之前替换某个依赖时改这里。 */
@@ -32,8 +34,8 @@ interface Harness {
     isEnabled: () => boolean
     getLocale: () => string
   }
-  updaterOptions: Record<string, unknown>
-  selectionOptions: Record<string, unknown>
+  updaterOptions: UpdateManagerOptions
+  selectionOptions: SelectionHandlers
   crypto: { encrypt(v: string): string; decrypt(v: string): string }
   create(): CreatedServices
 }
@@ -54,8 +56,9 @@ function makeHarness(seed: {
   const progressSends: Array<{ channel: string; payload: unknown }> = []
   let ipcCaptured: Harness['ipcCaptured'] = null
   let annotationDeps: Harness['annotationDeps'] = null
-  let updaterOptions: Record<string, unknown> = {}
-  let selectionOptions: Record<string, unknown> = {}
+  // 声明与 createUpdater/createSelection 的选项类型同源：断言不必再从 any 形状出发。
+  let updaterOptions!: UpdateManagerOptions
+  let selectionOptions!: SelectionHandlers
   let crypto: Harness['crypto'] | null = null
   let windowManagerCallbacks: {
     onEnableToggle: (v: boolean) => void
@@ -358,23 +361,17 @@ describe('createServices · 更新器接线', () => {
   test('onProgress 把进度推给设置窗口，onStatus/onAvailable/getLocale/shouldAutoDownload 对齐 hooks 与设置', () => {
     const h = makeHarness({ settingsWindowVisible: true })
     h.create()
-    const options = h.updaterOptions as {
-      currentVersion: string
-      onProgress(p: number, m: string): void
-      onStatus(): void
-      onAvailable(latest: string): void
-      getLocale(): string
-      shouldAutoDownload(): boolean
-    }
+    // 选项类型就是 UpdateManagerOptions，不需要再编一份形状来断言。
+    const options = h.updaterOptions
     assert.equal(options.currentVersion, '0.1.48')
     options.onProgress(42, '正在下载')
     assert.deepEqual(h.progressSends, [
       { channel: 'update:progress', payload: { progress: 42, message: '正在下载' } }
     ])
     h.calls.length = 0
-    options.onStatus()
+    options.onStatus({ phase: 'idle', currentVersion: '0.1.48' })
     assert.ok(h.calls.includes('hooks.broadcastState'))
-    options.onAvailable('0.1.50')
+    options.onAvailable('0.1.50', 'https://example.com/release')
     assert.ok(h.calls.includes('hooks.promptUpdateDownload:0.1.50'))
     assert.equal(options.getLocale(), 'zh-CN')
     assert.equal(options.shouldAutoDownload(), false)
@@ -414,21 +411,21 @@ describe('createServices · 取词钩子接线', () => {
   test('onWheel 收起小框；onEscape 在面板未聚焦时中止请求并关面板', () => {
     const h = makeHarness({ panelFocused: false })
     h.create()
-    const options = h.selectionOptions as { onWheel(): void; onEscape(): void; onStatus(): void }
+    const options = h.selectionOptions
     h.calls.length = 0
     options.onWheel()
     assert.ok(h.calls.includes('hideChip'))
     options.onEscape()
     assert.ok(h.calls.includes('abortActiveAnnotation'))
     assert.ok(h.calls.includes('windows.closePanel'))
-    options.onStatus()
+    options.onStatus('running')
     assert.ok(h.calls.includes('hooks.broadcastState'))
   })
 
   test('onEscape 在面板聚焦时交给渲染层，不中止也不关面板', () => {
     const h = makeHarness({ panelFocused: true })
     h.create()
-    const options = h.selectionOptions as { onEscape(): void }
+    const options = h.selectionOptions
     h.calls.length = 0
     options.onEscape()
     assert.equal(h.calls.includes('abortActiveAnnotation'), false)
