@@ -104,6 +104,68 @@ test('轻量检查先编译，并把输出传给项目检索', async () => {
   assert.equal(text, '带编译资料')
 })
 
+test('轻量检查：未识别可编译项目时把原因交给检索，而不是静默跳过', async () => {
+  const { deps, a } = setup({
+    build: (async () => ({
+      kind: null,
+      ran: false,
+      success: false,
+      timedOut: false,
+      exitCode: null,
+      output:
+        '未识别到可编译的项目：没有找到 pom.xml、build.gradle、带 build 脚本的 package.json 或 tsconfig.json。本轮仅进行全盘源码扫描，没有执行编译。'
+    })) as never,
+    context: (async (payload: { buildOutput: string }) => {
+      assert.match(payload.buildOutput, /未识别到可编译的项目/)
+      assert.match(payload.buildOutput, /package\.json/)
+      // 没跑编译就不能出现退出码，否则模型会以为编译过且失败了
+      assert.doesNotMatch(payload.buildOutput, /编译退出码/)
+      return { text: '带原因的检索' }
+    }) as never
+  })
+  const text = await programmingProjectBlock(
+    deps,
+    a,
+    { currentProjectPath: 'C:/p', referenceProjectPath: '', projectInclude: [], defaultProviderId: 'p' } as never,
+    '为什么报错',
+    '选中',
+    [],
+    true
+  )
+  assert.equal(text, '带原因的检索')
+})
+
+test('轻量检查：编辑器能找到但命令不在 PATH 时也保留原因与命令', async () => {
+  const { deps, a } = setup({
+    build: (async () => ({
+      kind: 'npm',
+      ran: false,
+      success: false,
+      timedOut: false,
+      exitCode: null,
+      display: 'npm run build',
+      output: '没有在 PATH 中找到 npm，本轮不执行编译；请安装后重试。',
+      error: '没有在 PATH 中找到 npm，本轮不执行编译；请安装后重试。'
+    })) as never,
+    context: (async (payload: { buildOutput: string }) => {
+      assert.match(payload.buildOutput, /编译命令：npm run build/)
+      assert.match(payload.buildOutput, /没有在 PATH 中找到 npm/)
+      assert.doesNotMatch(payload.buildOutput, /编译退出码/)
+      return { text: '带命令的检索' }
+    }) as never
+  })
+  const text = await programmingProjectBlock(
+    deps,
+    a,
+    { currentProjectPath: 'C:/p', referenceProjectPath: '', projectInclude: [], defaultProviderId: 'p' } as never,
+    '为什么报错',
+    '选中',
+    [],
+    true
+  )
+  assert.equal(text, '带命令的检索')
+})
+
 test('取消检查会退出并发送取消提示', async () => {
   const target = annotation({ mode: 'annotate' })
   const { deps, a, errors } = setup({

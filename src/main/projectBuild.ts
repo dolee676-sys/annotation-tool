@@ -1,9 +1,9 @@
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { delimiter, isAbsolute, join } from 'node:path'
 import { powershellRuntime } from './powershellRuntime.ts'
 
-export type ProjectBuildKind = 'maven' | 'gradle'
+export type ProjectBuildKind = 'maven' | 'gradle' | 'npm'
 
 export interface ProjectBuildCommand {
   kind: ProjectBuildKind
@@ -11,6 +11,14 @@ export interface ProjectBuildCommand {
   args: string[]
   display: string
   wrapper: boolean
+  /**
+   * 是否必须让用户确认后再执行。
+   *
+   * npm 的 `build` 脚本来自项目自身的 package.json，`prebuild`/`postbuild` 可以是任意命令，
+   * 所以和 wrapper 一样属于「执行项目里别人写的代码」，必须走确认；但 `wrapper=false`
+   * 又必须保留（npm/npx 不在 PATH 之外的项目内脚本范畴，resolveBuildCommand 仍按 PATH 解析）。
+   */
+  needsConfirm?: boolean
 }
 
 export interface ProjectBuildResult {
@@ -56,6 +64,49 @@ export function detectProjectBuild(projectPath: string): ProjectBuildCommand | n
     }
   }
 
+  // npm：有 build 脚本就跑脚本，否则退回类型检查（前端项目最常见的「编译」就是 tsc）。
+  const npmBuild = detectNpmBuild(projectPath)
+  if (npmBuild) return npmBuild
+
+  return null
+}
+
+/** 读 package.json 里的 scripts.build；文件缺失/JSON 坏/脚本缺失都返回空。 */
+function readNpmBuildScript(projectPath: string): string {
+  const packageJson = join(projectPath, 'package.json')
+  if (!existsSync(packageJson)) return ''
+  try {
+    const parsed = JSON.parse(readFileSync(packageJson, 'utf8')) as { scripts?: unknown }
+    const scripts = parsed?.scripts
+    if (!scripts || typeof scripts !== 'object') return ''
+    const build = (scripts as Record<string, unknown>).build
+    return typeof build === 'string' ? build.trim() : ''
+  } catch {
+    return ''
+  }
+}
+
+function detectNpmBuild(projectPath: string): ProjectBuildCommand | null {
+  if (readNpmBuildScript(projectPath)) {
+    return {
+      kind: 'npm',
+      command: 'npm',
+      args: ['run', 'build'],
+      display: 'npm run build',
+      wrapper: false,
+      needsConfirm: true
+    }
+  }
+  if (existsSync(join(projectPath, 'tsconfig.json'))) {
+    return {
+      kind: 'npm',
+      command: 'npx',
+      args: ['tsc', '--noEmit'],
+      display: 'npx tsc --noEmit',
+      wrapper: false,
+      needsConfirm: true
+    }
+  }
   return null
 }
 
@@ -214,7 +265,8 @@ export function runProjectBuild(
       success: false,
       timedOut: false,
       exitCode: null,
-      output: '未识别到 Maven 或 Gradle 项目；本轮仅进行全盘源码扫描，没有执行编译。'
+      output:
+        '未识别到可编译的项目：没有找到 pom.xml、build.gradle、带 build 脚本的 package.json 或 tsconfig.json。本轮仅进行全盘源码扫描，没有执行编译。'
     })
   }
 
@@ -234,7 +286,8 @@ export function runProjectBuild(
 
   const start = async (): Promise<ProjectBuildResult> => {
     const confirm =
-      options.confirmBuild ?? (detected.wrapper ? options.confirmWrapper : undefined)
+      options.confirmBuild ??
+      ((detected.needsConfirm ?? detected.wrapper) ? options.confirmWrapper : undefined)
     if (confirm) {
       let allowed = false
       try {

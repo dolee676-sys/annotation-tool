@@ -93,7 +93,12 @@ test('未识别构建系统时明确跳过编译', async () => {
     assert.equal(result.kind, null)
     assert.equal(result.ran, false)
     assert.equal(result.success, false)
-    assert.match(result.output, /未识别到 Maven 或 Gradle/)
+    assert.match(result.output, /未识别到可编译的项目/)
+    // 提示要告诉用户到底缺什么，否则「点闪电没反应」还是无从自查
+    for (const hint of ['pom.xml', 'build.gradle', 'package.json', 'tsconfig.json']) {
+      assert.match(result.output, new RegExp(hint.replace('.', '\\.')))
+    }
+    assert.match(result.output, /没有执行编译/)
   } finally {
     cleanup(root)
   }
@@ -257,3 +262,118 @@ test('wrapper 使用项目内的绝对路径，不按 PATH 解析', () => {
     cleanup(base)
   }
 })
+
+test('npm 项目识别：build 脚本优先，其次 tsconfig，缺两者则不识别', () => {
+  const base = tempDir()
+  try {
+    const withBuild = join(base, 'with-build')
+    const tsOnly = join(base, 'ts-only')
+    const both = join(base, 'both')
+    const noScript = join(base, 'no-script')
+    const brokenJson = join(base, 'broken-json')
+    for (const dir of [withBuild, tsOnly, both, noScript, brokenJson]) mkdirSync(dir)
+    writeFileSync(
+      join(withBuild, 'package.json'),
+      JSON.stringify({ scripts: { build: 'vite build' } }),
+      'utf8'
+    )
+    writeFileSync(join(tsOnly, 'tsconfig.json'), '{}', 'utf8')
+    writeFileSync(join(both, 'package.json'), JSON.stringify({ scripts: { build: 'tsc -b' } }), 'utf8')
+    writeFileSync(join(both, 'tsconfig.json'), '{}', 'utf8')
+    writeFileSync(
+      join(noScript, 'package.json'),
+      JSON.stringify({ scripts: { test: 'node --test' } }),
+      'utf8'
+    )
+    writeFileSync(join(brokenJson, 'package.json'), '{ not json', 'utf8')
+
+    const script = detectProjectBuild(withBuild)
+    assert.equal(script?.kind, 'npm')
+    assert.equal(script?.command, 'npm')
+    assert.deepEqual(script?.args, ['run', 'build'])
+    assert.equal(script?.display, 'npm run build')
+    // wrapper 语义不能被 npm 改写：npm 仍按 PATH 解析成 npm.cmd，不是项目内脚本
+    assert.equal(script?.wrapper, false)
+    // 但执行的是 package.json 里别人写的脚本，必须确认
+    assert.equal(script?.needsConfirm, true)
+
+    const tsc = detectProjectBuild(tsOnly)
+    assert.equal(tsc?.kind, 'npm')
+    assert.equal(tsc?.command, 'npx')
+    assert.deepEqual(tsc?.args, ['tsc', '--noEmit'])
+    assert.equal(tsc?.display, 'npx tsc --noEmit')
+    assert.equal(tsc?.wrapper, false)
+    assert.equal(tsc?.needsConfirm, true)
+
+    // 两者都有时 build 脚本优先：它才是项目真正的构建入口
+    assert.equal(detectProjectBuild(both)?.display, 'npm run build')
+    assert.equal(detectProjectBuild(noScript), null)
+    assert.equal(detectProjectBuild(brokenJson), null)
+  } finally {
+    cleanup(base)
+  }
+})
+
+test('同时存在 pom.xml 与 package.json 时仍按 Maven 编译，不被 npm 抢走', () => {
+  const base = tempDir()
+  try {
+    writeFileSync(join(base, 'pom.xml'), '<project/>', 'utf8')
+    writeFileSync(join(base, 'package.json'), JSON.stringify({ scripts: { build: 'vite build' } }), 'utf8')
+    writeFileSync(join(base, 'tsconfig.json'), '{}', 'utf8')
+    assert.equal(detectProjectBuild(base)?.kind, 'maven')
+  } finally {
+    cleanup(base)
+  }
+})
+
+test('npm 脚本执行前必须确认，拒绝时一次都不跑', async () => {
+  const base = tempDir()
+  const oldPath = process.env.PATH
+  try {
+    const pathDir = join(base, 'bin')
+    const project = join(base, 'project')
+    mkdirSync(pathDir)
+    mkdirSync(project)
+    writeFileSync(
+      join(project, 'package.json'),
+      JSON.stringify({ scripts: { build: 'node -e 1' } }),
+      'utf8'
+    )
+    const fakeNpm = join(pathDir, process.platform === 'win32' ? 'npm.cmd' : 'npm')
+    writeFileSync(
+      fakeNpm,
+      process.platform === 'win32'
+        ? '@echo off\r\necho RAN\r\necho RAN > marker.txt\r\n'
+        : '#!/bin/sh\necho RAN\necho RAN > marker.txt\n',
+      'utf8'
+    )
+    if (process.platform !== 'win32') chmodSync(fakeNpm, 0o755)
+    process.env.PATH = `${pathDir}${delimiter}${oldPath ?? ''}`
+
+    const asked: string[] = []
+    const canceled = await runProjectBuild(project, {
+      confirmWrapper: (command) => {
+        asked.push(command)
+        return false
+      }
+    })
+    assert.equal(asked.length, 1, 'confirmWrapper 应被调用一次')
+    assert.equal(asked[0], fakeNpm)
+    assert.equal(canceled.kind, 'npm')
+    assert.equal(canceled.ran, false)
+    assert.equal(canceled.success, false)
+    assert.match(canceled.output, /已取消/)
+    assert.equal(existsSync(join(project, 'marker.txt')), false)
+
+    const allowed = await runProjectBuild(project, { confirmWrapper: () => true })
+    assert.equal(allowed.kind, 'npm')
+    assert.equal(allowed.ran, true)
+    assert.equal(allowed.success, true)
+    assert.match(allowed.output, /RAN/)
+    assert.equal(existsSync(join(project, 'marker.txt')), true)
+  } finally {
+    process.env.PATH = oldPath
+    cleanup(base)
+  }
+})
+

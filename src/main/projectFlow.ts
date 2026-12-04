@@ -73,12 +73,14 @@ export async function programmingProjectBlock(
           if (controller.signal.aborted) notifyScanCancel()
           return ''
         }
-        if (build.ran) {
+        // 未识别到可编译项目、或编译器不在 PATH 时 ran=false，但 output 里写的正是「为什么没编译」。
+        // 只判断 ran 会把这句原因丢掉，用户点闪电后只看到「正在编译项目…」闪一下，无从自查。
+        if (build.ran || build.output) {
           buildOutput = [
             build.display ? `编译命令：${build.display}` : '',
             build.error ?? '',
             build.output,
-            `编译退出码：${build.exitCode ?? 'unknown'}`
+            build.ran ? `编译退出码：${build.exitCode ?? 'unknown'}` : ''
           ].filter(Boolean).join('\n')
         }
         windows.sendPanel('panel:diagnosis', { message: mt('正在读取项目资料…') })
