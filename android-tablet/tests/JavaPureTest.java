@@ -231,7 +231,7 @@ public final class JavaPureTest {
                 !ChipGate.shouldShowClipboard("你好", t0 + 1000, clipShowing, t0));
 
         // ---- ChipGate 计时：注按钮消失慢（原来平板 8 秒自动藏 + 6 秒保护期）----
-        eq("注按钮 无操作 3 秒自动消失（原来 8 秒）", ChipGate.AUTO_HIDE_MS, 3000L);
+        eq("注按钮 无操作 15 秒自动消失（对齐桌面端）", ChipGate.AUTO_HIDE_MS, 15000L);
         eq("注按钮 弹出保护期 1.2 秒（原来 6 秒）", ChipGate.PROTECT_MS, 1200L);
         check("注按钮 同一段已在展示不重置计时",
                 !ChipGate.shouldRearmTimer("你好", "你好"));

@@ -220,7 +220,7 @@ public class ScreenshotOcr {
         long token = ++host.state().selectionOcrToken;
         new Thread(() -> {
             try {
-                byte[] jpeg = OcrImage.toJpeg(crop, 88);
+                byte[] jpeg = OcrImage.toJpeg(crop, 80);
                 crop.recycle();
                 String[] config = ocrConfig();
                 if (config == null || config[1].isEmpty()) {

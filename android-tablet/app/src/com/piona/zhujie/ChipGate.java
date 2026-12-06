@@ -32,10 +32,10 @@ public final class ChipGate {
     /** 剪贴板变化后，用户复制动作的有效期。 */
     public static final long CLIPBOARD_SIGNAL_WINDOW_MS = 3000;
     /**
-     * 「注 / 问」无操作自动消失的时长。原来 8000ms：选中一段文字后小框要在
-     * 屏幕上挂 8 秒才消失，用户体感就是“好一会才能消失”。
+     * 「注 / 问」无操作自动消失的时长。与桌面端 15 秒保持一致：
+     * OCR 识别有网络延迟，3 秒会让用户还没看清按钮就消失，看起来像“没弹出来”。
      */
-    public static final long AUTO_HIDE_MS = 3000;
+    public static final long AUTO_HIDE_MS = 15000;
     /**
      * chip 刚弹出后的保护期：这段时间内的“选区已清空”事件很可能是选区事件流
      * 的瞬时抖动，不收小框。原来 6000ms：选中后 6 秒内点走，空选区事件直接

@@ -11,12 +11,15 @@ import java.io.ByteArrayOutputStream;
  * 现在收敛到这里；质量参数保留调用方原值，行为不变。
  */
 public final class OcrImage {
+    /** 整页 OCR 的最长边；保留原值以兼顾整页文字识别准确率。 */
     public static final int MAX_SIDE = 1600;
+    /** 手动划选区域通常更小，压缩到 1280 可明显减少上传和模型处理时间。 */
+    public static final int SELECTION_MAX_SIDE = 1280;
 
     private OcrImage() {
     }
 
-    /** 把选区裁出来并按最长边 1600 缩放；返回的新图由调用方负责 recycle。 */
+    /** 把选区裁出来并按最长边 1280 缩放；返回的新图由调用方负责 recycle。 */
     public static Bitmap cropAndScale(Bitmap source, Rect rect) {
         Rect safe = new Rect(
                 Math.max(0, rect.left),
@@ -28,22 +31,22 @@ public final class OcrImage {
         }
         Bitmap crop = Bitmap.createBitmap(source, safe.left, safe.top,
                 safe.width(), safe.height());
-        return scaleToMax(crop, true);
+        return scaleToMax(crop, SELECTION_MAX_SIDE, true);
     }
 
     /** 整图按最长边缩放；不超限时原样返回（不复制）。 */
     public static Bitmap scaleToMax(Bitmap source) {
-        return scaleToMax(source, false);
+        return scaleToMax(source, MAX_SIDE, false);
     }
 
-    private static Bitmap scaleToMax(Bitmap source, boolean recycleInput) {
+    private static Bitmap scaleToMax(Bitmap source, int maxSide, boolean recycleInput) {
         int width = source.getWidth();
         int height = source.getHeight();
         int max = Math.max(width, height);
-        if (max <= MAX_SIDE) {
+        if (max <= maxSide) {
             return source;
         }
-        float scale = (float) MAX_SIDE / max;
+        float scale = (float) maxSide / max;
         Bitmap scaled = Bitmap.createScaledBitmap(source,
                 Math.max(1, Math.round(width * scale)),
                 Math.max(1, Math.round(height * scale)), true);

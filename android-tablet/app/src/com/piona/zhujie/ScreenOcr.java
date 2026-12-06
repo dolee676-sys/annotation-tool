@@ -91,8 +91,9 @@ public final class ScreenOcr {
                 base + "/chat/completions").openConnection();
         try {
             connection.setRequestMethod("POST");
-            connection.setConnectTimeout(30_000);
-            connection.setReadTimeout(120_000);
+            connection.setConnectTimeout(10_000);
+            // 识图应在数秒内返回；超过 45 秒继续等待只会让用户误以为按钮坏了。
+            connection.setReadTimeout(45_000);
             connection.setDoOutput(true);
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
             connection.setRequestProperty("Authorization", "Bearer " + apiKey);
