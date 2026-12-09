@@ -101,19 +101,82 @@ test('停止取词服务后状态与运行判断一致', () => {
   assert.equal(hook.stopped, true)
 })
 
-test('拖拽后长时间读不到选区会静默重启取词服务', (t) => {
+test('单次拖动读不到选区不重启，连续三次才静默重启', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 })
   const hook = createFakeHook()
   const { service } = createService(hook)
   service.start()
 
-  hook.handlers.get('mouse-down')?.({ x: 100, y: 100, button: 0 } as never)
-  hook.handlers.get('mouse-up')?.({ x: 180, y: 100, button: 0 } as never)
+  const drag = (): void => {
+    hook.handlers.get('mouse-down')?.({ x: 100, y: 100, button: 0 } as never)
+    hook.handlers.get('mouse-up')?.({ x: 180, y: 100, button: 0 } as never)
+  }
+
+  drag()
   t.mock.timers.tick(4999)
   assert.equal(hook.starts, 1)
   t.mock.timers.tick(1)
+  assert.equal(hook.starts, 1, '拖窗口/滚动条这类单次无选区拖动不应重启')
+
+  drag()
+  t.mock.timers.tick(5000)
+  assert.equal(hook.starts, 1)
+
+  drag()
+  t.mock.timers.tick(5000)
   assert.equal(hook.starts, 2)
   assert.equal(service.status, 'running')
+})
+
+test('超时后底层仍能读到选区时补发结果且不重启', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 })
+  const hook = createFakeHook()
+  const got: string[] = []
+  const service = new SelectionService(
+    {
+      onSelection: (data) => got.push(data.text),
+      onMouseDown: () => undefined,
+      onWheel: () => undefined,
+      onEscape: () => undefined,
+      onStatus: () => undefined
+    },
+    () => hook
+  )
+  service.start()
+  hook.getCurrentSelection = () => ({ text: '救回来的选区' })
+
+  hook.handlers.get('mouse-down')?.({ x: 100, y: 100, button: 0 } as never)
+  hook.handlers.get('mouse-up')?.({ x: 180, y: 100, button: 0 } as never)
+  t.mock.timers.tick(5000)
+
+  assert.equal(hook.starts, 1)
+  assert.deepEqual(got, ['救回来的选区'])
+})
+
+test('正常选区会清零连续未命中计数', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 })
+  const hook = createFakeHook()
+  const { service } = createService(hook)
+  service.start()
+
+  const drag = (): void => {
+    hook.handlers.get('mouse-down')?.({ x: 100, y: 100, button: 0 } as never)
+    hook.handlers.get('mouse-up')?.({ x: 180, y: 100, button: 0 } as never)
+  }
+
+  drag()
+  t.mock.timers.tick(5000)
+  drag()
+  t.mock.timers.tick(5000)
+  drag()
+  hook.handlers.get('text-selection')?.({ text: '正常选区' } as never)
+
+  drag()
+  t.mock.timers.tick(5000)
+  drag()
+  t.mock.timers.tick(5000)
+
+  assert.equal(hook.starts, 1)
 })
 
 test('正常选区会取消超时恢复，单击不会误重启', (t) => {

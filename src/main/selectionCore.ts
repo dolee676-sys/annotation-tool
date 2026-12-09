@@ -2,6 +2,8 @@ import { logError } from './logger.ts'
 
 const SELECTION_TIMEOUT_MS = 5000
 const RECOVERY_COOLDOWN_MS = 15000
+/** 连续多少次「有拖动但读不到选区」才判定取词服务卡死。 */
+const MISS_LIMIT = 3
 
 export interface Point {
   x: number
@@ -74,6 +76,7 @@ export class SelectionService {
   private selectionTimer: NodeJS.Timeout | null = null
   private recoveryTimer: NodeJS.Timeout | null = null
   private lastRecoveryAt = 0
+  private idleMisses = 0
   status: HookStatus = 'stopped'
   error?: string
 
@@ -88,6 +91,7 @@ export class SelectionService {
     this.clearRecoveryTimer()
     this.mouseDown = null
     this.lastClick = null
+    this.idleMisses = 0
     this.error = undefined
     let hook: SelectionHookInstance | null = null
     let startFailure: string | null = null
@@ -107,6 +111,7 @@ export class SelectionService {
       hook = this.factory()
       hook.on('text-selection', (data) => {
         this.clearSelectionTimer()
+        this.idleMisses = 0
         this.handlers.onSelection(data)
       })
       hook.on('mouse-down', (data) => {
@@ -179,9 +184,21 @@ export class SelectionService {
     this.clearSelectionTimer()
     this.selectionTimer = setTimeout(() => {
       this.selectionTimer = null
-      if (this.status !== 'running' || (this.lastRecoveryAt > 0 && Date.now() - this.lastRecoveryAt < RECOVERY_COOLDOWN_MS)) return
+      if (this.status !== 'running') return
+      // 事件丢了但底层仍能读到选区：直接补发，不重启服务。
+      const rescued = this.readCurrentSelection()
+      if (rescued) {
+        this.idleMisses = 0
+        this.handlers.onSelection(rescued)
+        return
+      }
+      // 拖窗口、拖滚动条、拖拽后取消都会走到这里；单次读不到不等于卡死。
+      this.idleMisses += 1
+      if (this.idleMisses < MISS_LIMIT) return
+      this.idleMisses = 0
+      if (this.lastRecoveryAt > 0 && Date.now() - this.lastRecoveryAt < RECOVERY_COOLDOWN_MS) return
       this.lastRecoveryAt = Date.now()
-      logError('selection:timeout', new Error('选区读取超时，正在静默重启取词服务'))
+      logError('selection:timeout', new Error('连续多次读不到选区，正在静默重启取词服务'))
       this.restart()
     }, SELECTION_TIMEOUT_MS)
     this.selectionTimer.unref()
@@ -209,6 +226,17 @@ export class SelectionService {
     if (!this.recoveryTimer) return
     clearTimeout(this.recoveryTimer)
     this.recoveryTimer = null
+  }
+
+  /** 抢救一次底层选区：有真实文本才算数，用于区分「事件丢失」和「服务卡死」。 */
+  private readCurrentSelection(): RawSelection | null {
+    try {
+      const data = this.hook?.getCurrentSelection()
+      if (!data || typeof data.text !== 'string') return null
+      return data.text.trim() ? data : null
+    } catch {
+      return null
+    }
   }
 
   private setStatus(status: HookStatus, error?: string): void {
