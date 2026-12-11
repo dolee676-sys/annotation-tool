@@ -16,6 +16,9 @@ export const programming: Record<string, string> = {
   '点击切换': 'Click to switch',
   '绑定当前项目与参考项目，AI 通读项目与两者差异，定位漏配/报错。':
     'Bind the current and reference projects; the AI reads both and their diff to locate missing config/errors.',
+  '按应用自动切换模式': 'Switch mode automatically by app',
+  '开启后，编辑器（IntelliJ IDEA、PyCharm、VS Code、Cursor、VSCodium）自动使用编程模式，其他应用自动使用通用模式。':
+    'When on, editors (IntelliJ IDEA, PyCharm, VS Code, Cursor, VSCodium) use Programming mode automatically; other apps use General mode.',
   '编程模式设置': 'Programming mode settings',
   '通用提示词设置': 'General prompt settings',
   '编程模式提示词': 'Programming mode prompt',

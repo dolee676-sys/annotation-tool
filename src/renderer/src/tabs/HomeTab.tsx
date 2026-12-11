@@ -38,6 +38,19 @@ export function HomeTab({ active, state, patch, onNavigate }: HomeTabProps): JSX
           <em>{settings.domainMode === 'programming' ? t('当前使用') : t('点击切换')}</em>
         </button>
       </div>
+      <label className="row">
+        <input
+          type="checkbox"
+          checked={settings.autoDomainByApp}
+          onChange={(event) => void patch({ autoDomainByApp: event.target.checked })}
+        />
+        <span>{t('按应用自动切换模式')}</span>
+      </label>
+      <p>
+        {t(
+          '开启后，编辑器（IntelliJ IDEA、PyCharm、VS Code、Cursor、VSCodium）自动使用编程模式，其他应用自动使用通用模式。'
+        )}
+      </p>
       <div className="row">
         <button className="ghost" onClick={() => onNavigate('programming')}>
           {t('编程模式设置')}

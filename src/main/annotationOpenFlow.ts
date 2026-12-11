@@ -82,6 +82,12 @@ export async function openAnnotationFromChipWith(
   const contextEligible = s.useContext && selectedForContext.length >= 1
   const fetchChars = Math.min(1000, Math.max(s.contextChars, DEEP_CONTEXT_CHARS))
   const ideFallback = contextEligible && deps.isIdeProgram(sel.programName)
+  // 按应用自动切换：编辑器内默认编程模式，其余默认通用模式；关闭后沿用全局设置。
+  const domain = s.autoDomainByApp
+    ? deps.isIdeProgram(sel.programName)
+      ? 'programming'
+      : 'general'
+    : s.domainMode
 
   const contextPromise: Promise<SelectionContext> | null = contextEligible
     ? ideFallback
@@ -111,7 +117,7 @@ export async function openAnnotationFromChipWith(
     providerId: provider.id,
     model,
     depth: s.answerDepth,
-    domain: s.domainMode,
+    domain,
     runId: 0,
     started: false,
     pending: false,
@@ -138,7 +144,7 @@ export async function openAnnotationFromChipWith(
     model,
     options: deps.buildModelOptions(provider.id, model),
     depth: s.answerDepth,
-    domain: s.domainMode,
+    domain,
     fullProjectDiagnosis: false,
     lightCheck: false,
     localOnly: s.localOnly,

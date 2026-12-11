@@ -60,6 +60,7 @@ function setup(options: HarnessOptions = {}) {
     defaultModel: 'm',
     answerDepth: 'standard',
     domainMode: 'general',
+    autoDomainByApp: true,
     localOnly: false,
     currentProjectPath: 'C:/project',
     ...options.settings
@@ -227,4 +228,31 @@ test('面板已被新选择替换时，旧上下文结果直接丢弃', async ()
   await opening
   assert.equal(logs.length, 0)
   assert.equal(calls.includes('front'), false)
+})
+
+test('开启按应用自动切换时，IDE 用编程模式、其他应用用通用模式', async () => {
+  const ide = setup({
+    isIde: true,
+    settings: { autoDomainByApp: true, domainMode: 'general' }
+  })
+  await openAnnotationFromChipWith(ide.deps, 'annotate')
+  assert.equal(panelSession.getActive()?.domain, 'programming')
+
+  resetPanelSession()
+
+  const other = setup({
+    isIde: false,
+    settings: { autoDomainByApp: true, domainMode: 'programming' }
+  })
+  await openAnnotationFromChipWith(other.deps, 'annotate')
+  assert.equal(panelSession.getActive()?.domain, 'general')
+})
+
+test('关闭自动切换时沿用全局 domainMode', async () => {
+  const ide = setup({
+    isIde: true,
+    settings: { autoDomainByApp: false, domainMode: 'general' }
+  })
+  await openAnnotationFromChipWith(ide.deps, 'annotate')
+  assert.equal(panelSession.getActive()?.domain, 'general')
 })

@@ -58,6 +58,13 @@ const BASE = JSON.parse(
   readFileSync(join(TESTS_DIR, 'fixtures', 'i18n-baseline.json'), 'utf8')
 ) as Record<string, string>
 
+/** 拆分基线之后新增的功能文案，旧键仍然必须逐字零回归。 */
+const ADDED_KEYS = [
+  '按应用自动切换模式',
+  '开启后，编辑器（IntelliJ IDEA、PyCharm、VS Code、Cursor、VSCodium）自动使用编程模式，其他应用自动使用通用模式。'
+]
+const TOTAL_KEYS = Object.keys(BASE).length + ADDED_KEYS.length
+
 /**
  * 还原单引号字符串字面量里的转义（领域文件只用到 \\ \' \n \r）。
  *
@@ -141,7 +148,7 @@ test('领域拆分：中英各 7 个领域文件，键集合与顺序一一对�
   }
 })
 
-test('无重复键：领域文件内不重复、跨文件不重复，合并后共 528 键', () => {
+test(`无重复键：领域文件内不重复、跨文件不重复，合并后共 ${TOTAL_KEYS} 键`, () => {
   for (const locale of ['zh-CN', 'en-US'] as Locale[]) {
     const seen = new Set<string>()
     let total = 0
@@ -164,25 +171,28 @@ test('无重复键：领域文件内不重复、跨文件不重复，合并后�
       }
       total += fromSource.length
     }
-    assert.equal(total, Object.keys(BASE).length, `${locale} 合并后键总数应等于拆分前`)
+    assert.equal(total, TOTAL_KEYS, `${locale} 合并后键总数应为基线 + 新增文案`)
   }
 
   assert.deepEqual(merge(EN).duplicates, [])
   assert.deepEqual(merge(ZH).duplicates, [])
 })
 
-test('文案零回归：528 个既有键全部存在，英文译文逐字未变，中文值恒等于键', () => {
+test(`文案零回归：${Object.keys(BASE).length} 个既有键全部存在，英文译文逐字未变，中文值恒等于键`, () => {
   assert.equal(Object.keys(BASE).length, 528, '拆分前的基线应为 528 个键')
 
   const en = merge(EN).merged
   const zh = merge(ZH).merged
 
-  assert.equal(Object.keys(en).length, 528)
-  assert.equal(Object.keys(zh).length, 528)
-  // 合并顺序按领域重排，故键集合用排序后比较（领域内顺序由上一个用例保证）。
-  assert.deepEqual(en, BASE)
-  assert.deepEqual(Object.keys(en).sort(), Object.keys(BASE).sort())
-  assert.deepEqual(Object.keys(zh).sort(), Object.keys(BASE).sort())
+  assert.equal(Object.keys(en).length, TOTAL_KEYS)
+  assert.equal(Object.keys(zh).length, TOTAL_KEYS)
+  // 既有基线必须逐字保留；新增键只允许出现在 ADDED_KEYS 里。
+  for (const [key, value] of Object.entries(BASE)) {
+    assert.equal(en[key], value, `英文译文被改动：${key}`)
+  }
+  const expected = [...Object.keys(BASE), ...ADDED_KEYS].sort()
+  assert.deepEqual(Object.keys(en).sort(), expected)
+  assert.deepEqual(Object.keys(zh).sort(), expected)
 
   for (const [key, value] of Object.entries(zh)) {
     assert.equal(value, key, `zh-CN 值必须逐字等于键：${key}`)

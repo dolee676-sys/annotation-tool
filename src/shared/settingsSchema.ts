@@ -59,6 +59,9 @@ export const settingDefinitions = {
   ),
   answerDepth: enumSetting<AnswerDepth>('standard', ['brief', 'standard']),
   domainMode: enumSetting<DomainMode>('general', ['general', 'programming']),
+  autoDomainByApp: defineSetting(true, (value, fallback) =>
+    typeof value === 'boolean' ? value : fallback
+  ),
   programmingPrompt: defineSetting('', (value, fallback) => text(value, fallback, 12000)),
   currentProjectPath: defineSetting('', (value, fallback) => text(value, fallback, 500)),
   referenceProjectPath: defineSetting('', (value, fallback) => text(value, fallback, 500)),
