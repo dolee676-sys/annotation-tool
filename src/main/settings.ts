@@ -375,7 +375,10 @@ export class SettingsStore {
       this.data.defaultModel &&
       !p.models.includes(this.data.defaultModel)
     ) {
-      this.data.defaultModel = p.models[0] ?? ''
+      // 服务端返回的模型列表不含用户当前选择时，不能静默换成第一项：
+      // 列表首项往往是更强也更贵的模型，会把用户选的免费模型悄悄替换掉。
+      // 这里保留用户选择并放回列表首位；模型真的不可用时，请求会返回明确错误。
+      p.models = [this.data.defaultModel, ...p.models].slice(0, 100)
     }
     this.scheduleSave()
   }

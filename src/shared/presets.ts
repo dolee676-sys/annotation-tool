@@ -101,10 +101,10 @@ const BASE_PRESETS: Array<Omit<ProviderPreset, 'priceIn' | 'priceOut' | 'guide' 
     kind: 'openai',
     baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
     local: false,
-    models: ['glm-4-plus', 'glm-4-air', 'glm-4-flash'],
+    models: ['glm-4-plus', 'glm-4-air', 'glm-4-flash', 'glm-4.5-flash', 'glm-4.7-flash'],
     keyUrl: 'https://open.bigmodel.cn/usercenter/apikeys',
     keyHint: '...',
-    freeModels: ['glm-4-flash']
+    freeModels: ['glm-4-flash', 'glm-4.5-flash', 'glm-4.7-flash']
   },
   {
     id: 'openai',

@@ -63,6 +63,7 @@ export const MODEL_PRICES_CNY: Record<string, ModelPrice> = {
   'glm-4.7': { in: 3, out: 14 },
   'glm-4.6': { in: 3, out: 14 },
   'glm-4.5-air': { in: 0.8, out: 6 },
+  'glm-4.5-flash': { in: 0, out: 0 },
   'glm-4.5': { in: 3, out: 14 },
   'glm-4-plus': { in: 5, out: 5 },
   'glm-4-air': { in: 0.5, out: 0.5 },

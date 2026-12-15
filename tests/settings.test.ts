@@ -79,6 +79,29 @@ test('设置视图、服务商增删改与检测应用维护', () => {
   }
 })
 
+test('刷新模型列表时保留用户选择的模型，不静默替换为第一项', () => {
+  const dir = tempDir()
+  try {
+    const store = new SettingsStore(dir)
+    const provider = store.saveProvider({
+      name: '智谱',
+      kind: 'openai',
+      baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+      model: 'glm-4-flash'
+    })
+    store.update({ defaultProviderId: provider.id, defaultModel: 'glm-4-flash' })
+
+    store.setModels(provider.id, ['glm-4.5', 'glm-4.6'])
+    assert.equal(store.get().defaultModel, 'glm-4-flash')
+    assert.equal(store.getProvider(provider.id)?.models[0], 'glm-4-flash')
+
+    store.setModels(provider.id, [])
+    assert.equal(store.get().defaultModel, 'glm-4-flash')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('设置写入失败时返回 false 并保留错误信息', () => {
   const dir = tempDir()
   try {
