@@ -151,6 +151,22 @@ function effectivePrompt(prompt: string, locale: Locale): string {
   return prompt
 }
 
+/**
+ * 用户自定义的通用提示词。
+ *
+ * 「问」和「注一段问题」走的是固定任务提示模板，原先完全不读用户提示词，
+ * 导致用户改了设置也不生效。这里只在用户确实改过（值不等于默认提示词）时
+ * 追加为「用户偏好」，默认值不注入，避免改变未配置用户的既有行为。
+ */
+function userPreferenceBlock(prompt: string, locale: Locale): string {
+  const value = prompt.trim()
+  if (!value) return ''
+  if (value === DEFAULT_PROMPT.trim() || value === DEFAULT_PROMPT_EN.trim()) return ''
+  return locale === 'en-US'
+    ? `\n\n[User preference]\n${value}\nFollow this preference when it does not conflict with the task rules above.`
+    : `\n\n【用户偏好】\n${value}\n在不违反上述任务要求的前提下，优先遵循以上用户偏好。`
+}
+
 export function buildUserMessage(options: {
   mode: PanelMode
   text: string
@@ -378,7 +394,8 @@ export function buildSystemPrompt(options: {
             ? CONTEXT_ASK_PREFIX_EN
             : CONTEXT_ASK_PREFIX
           : '') +
-        (locale === 'en-US' ? FOLLOW_UP_ASK_PROMPT_EN : FOLLOW_UP_ASK_PROMPT)
+        (locale === 'en-US' ? FOLLOW_UP_ASK_PROMPT_EN : FOLLOW_UP_ASK_PROMPT) +
+        userPreferenceBlock(options.annotatePrompt, locale)
       )
     }
     return (
@@ -386,11 +403,13 @@ export function buildSystemPrompt(options: {
         ? SAFETY_PREFIX_EN +
           FOCUS_ASK_PREFIX_EN +
           (options.hasContext ? CONTEXT_ASK_PREFIX_EN : '') +
-          ASK_SYSTEM_PROMPT_EN
+          ASK_SYSTEM_PROMPT_EN +
+          userPreferenceBlock(options.annotatePrompt, locale)
         : SAFETY_PREFIX +
           FOCUS_ASK_PREFIX +
           (options.hasContext ? CONTEXT_ASK_PREFIX : '') +
-          ASK_SYSTEM_PROMPT
+          ASK_SYSTEM_PROMPT +
+          userPreferenceBlock(options.annotatePrompt, locale)
     ) + suffix
   }
 

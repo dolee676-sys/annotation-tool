@@ -25,6 +25,7 @@ import {
   programmingSystemPrompt
 } from '../src/main/prompt.ts'
 import { isTrustedRendererUrl } from '../src/main/security.ts'
+import { DEFAULT_PROMPT } from '../src/shared/prompts.ts'
 import { summarizeUsage } from '../src/main/usageSummary.ts'
 import { isFreeModel, presetById } from '../src/shared/presets.ts'
 import { estimateCostCny, formatCny, formatUsageMultiplier, priceForModel, usageMultiplier } from '../src/shared/pricing.ts'
@@ -313,6 +314,44 @@ test('注解提示词带安全前缀，并明确只解释选中文字', () => {
   assert.match(prompt, /不是它所在的整行\/整段代码/)
   assert.match(prompt, /上下文只用于理解【选中】部分/)
   assert.match(prompt, /请注解。/)
+})
+
+test('自定义通用提示词在「问」和「注问题」中生效，默认提示词不重复注入', () => {
+  const custom = '每次回答都用表格列出要点。'
+  const ask = buildSystemPrompt({
+    mode: 'ask',
+    annotatePrompt: custom,
+    hasContext: true,
+    locale: 'zh-CN'
+  })
+  assert.match(ask, /每次回答都用表格列出要点/)
+  assert.match(ask, /用户偏好/)
+
+  const followUp = buildSystemPrompt({
+    mode: 'ask',
+    annotatePrompt: custom,
+    hasContext: true,
+    locale: 'zh-CN',
+    followUp: true
+  })
+  assert.match(followUp, /每次回答都用表格列出要点/)
+
+  const annotateQuestion = buildSystemPrompt({
+    mode: 'annotate',
+    annotatePrompt: custom,
+    hasContext: true,
+    questionLike: true,
+    locale: 'zh-CN'
+  })
+  assert.doesNotMatch(annotateQuestion, /每次回答都用表格列出要点/, '注问题仍用固定模板')
+
+  const withDefault = buildSystemPrompt({
+    mode: 'ask',
+    annotatePrompt: DEFAULT_PROMPT,
+    hasContext: true,
+    locale: 'zh-CN'
+  })
+  assert.doesNotMatch(withDefault, /用户偏好/)
 })
 
 test('点注解按钮但选中的是问题时，先回答再解释', () => {
