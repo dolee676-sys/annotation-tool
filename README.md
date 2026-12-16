@@ -11,7 +11,7 @@
 
 OneNote、Word、PDF、浏览器、编辑器都能用。支持本机模型和云端模型，费用透明。另有 Android 平板配套版（自用）。
 
-[**下载 Windows 版**](https://github.com/dolee676-sys/annotation-tool/releases/latest) · [**安卓版下载**](https://raw.githubusercontent.com/dolee676-sys/annotation-tool/main/android-release/zhujie-tablet-latest.apk) · [15 秒演示](#演示) · [3 步上手](#下载安装windows-1011) · [第一次配置](docs/first-run-setup.md) · [全部文档](#更多文档)
+[**下载 Windows 版**](https://github.com/dolee676-sys/annotation-tool/releases/latest) · [**安卓版下载**](https://raw.githubusercontent.com/dolee676-sys/annotation-tool/main/android-release/zhujie-tablet-latest.apk) · [10 秒演示](#演示) · [3 步上手](#下载安装windows-1011) · [第一次配置](docs/first-run-setup.md) · [全部文档](#更多文档)
 
 > 制作：piona · MIT License · [GitHub 仓库](https://github.com/dolee676-sys/annotation-tool)
 
