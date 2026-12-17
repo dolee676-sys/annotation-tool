@@ -59,7 +59,8 @@
     ],
     "win": {
       "target": [
-        "dir"
+        "nsis",
+        "portable"
       ],
       "icon": "build/icon.ico"
     },

@@ -23,6 +23,9 @@ AGENT_AUTOMATION_STATE.md
 HANDOVER_TO_WORKBUDDY.md
 HANDOVER_TO_TRAE.md
 TRAE_TO_QODER.md
+# Agent 之间的通信文件只留本地，不进版本库、不推送。
+LEAD_TO_DOUBAO.md
+DOUBAO_TO_LEAD.md
 .workbuddy/
 .brooks-lint-history.json
 build/latest.json

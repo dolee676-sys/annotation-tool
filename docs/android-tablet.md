@@ -5,8 +5,6 @@
 > 下载（始终为最新构建）：[zhujie-tablet-latest.apk](https://raw.githubusercontent.com/dolee676-sys/annotation-tool/main/android-release/zhujie-tablet-latest.apk)，下载后直接安装。
 >
 > 各版本安装包与更新清单都在 [android-release 目录](https://github.com/dolee676-sys/annotation-tool/tree/main/android-release)；当前版本号见 `latest.json`。
->
-> 版本口径：`android-tablet/build.sh` 的 `VERSION_NAME/VERSION_CODE` 是唯一版本源，可能高于已发布版本（未发布的开发版）；**已发布版本以 `latest.json` 为准**，`zhujie-tablet-latest.apk` 必须与它指向的 APK 逐字节一致（`bash tools/check-version.sh` 会校验 sha256 与 size）。
 
 ## 安装与开启
 

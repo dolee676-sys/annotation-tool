@@ -181,8 +181,6 @@ export interface PanelDone {
   }
   cost: number
   latencyMs: number
-  /** 上下文超出所选模型窗口时的提示；正常情况不返回。 */
-  notice?: string
 }
 
 export interface HistoryRecord {

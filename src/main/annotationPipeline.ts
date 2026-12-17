@@ -5,7 +5,6 @@ import {
   notifyPanelDone,
   persistFailedResult,
   persistSuccessfulResult,
-  programmingContextNotice,
   streamAnswerWithRetry,
   validateAnnotationRequest
 } from './annotationRequest.ts'
@@ -114,14 +113,6 @@ export async function runAnnotationPipeline(
   }
 
   const startedAt = Date.now()
-  // 本机 Ollama 编程模式固定 8K 上下文：发送前先估算，超出时在完成行给出提示，避免静默截断。
-  const contextNotice = programmingContextNotice({
-    domain: a.domain,
-    providerKind: provider.kind,
-    system: options.system,
-    user: options.user,
-    locale: options.locale ?? deps.uiLocale()
-  })
   const persistenceDeps = {
     history: deps.history,
     usage: deps.usage,
@@ -226,7 +217,7 @@ export async function runAnnotationPipeline(
       },
       persistenceDeps
     )
-    notifyPanelDone({ result, cost, latencyMs, notice: contextNotice }, persistenceDeps)
+    notifyPanelDone({ result, cost, latencyMs }, persistenceDeps)
     return true
   } catch (error) {
     flushDelta()
