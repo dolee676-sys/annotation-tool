@@ -774,6 +774,13 @@ button {
   color: var(--muted);
 }
 
+.block-notice {
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--danger);
+}
+
 .asked-question {
   margin: 10px 16px 0;
   padding: 9px 11px;

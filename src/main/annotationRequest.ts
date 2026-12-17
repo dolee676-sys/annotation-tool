@@ -53,6 +53,31 @@ export function validateAnnotationRequest(input: {
   return null
 }
 
+/** 编程模式下发给 Ollama 的固定上下文窗口。 */
+export const PROGRAMMING_NUM_CTX = 8192
+
+/** 给回答预留的输出空间，避免把上下文顶满导致无法生成。 */
+const OUTPUT_RESERVE_TOKENS = 1024
+
+/**
+ * 发送前估算提示词是否超出本机模型的上下文窗口。
+ * 只对「编程模式 + 本机 Ollama」生效：云端模型由服务商按自身窗口处理，不做截断提示。
+ */
+export function programmingContextNotice(input: {
+  domain: DomainMode
+  providerKind: string
+  system: string
+  user: string
+  locale?: Locale
+}): string | null {
+  if (input.domain !== 'programming' || input.providerKind !== 'ollama') return null
+  const promptTokens = estimateTokens(input.system) + estimateTokens(input.user)
+  if (promptTokens + OUTPUT_RESERVE_TOKENS <= PROGRAMMING_NUM_CTX) return null
+  return input.locale === 'en-US'
+    ? `Local model context is ${PROGRAMMING_NUM_CTX} tokens, but this request is about ${promptTokens} tokens. The excess may be truncated; use retrieval mode or a cloud model for full diagnosis.`
+    : `本机模型上下文为 ${PROGRAMMING_NUM_CTX} tokens，本次发送约 ${promptTokens} tokens，超出部分可能被截断；全盘诊断建议改用智能检索或云端模型。`
+}
+
 export interface StreamAnswerInput {
   provider: RequestProvider
   apiKey: string
@@ -72,7 +97,7 @@ export async function streamAnswerWithRetry(
   input: StreamAnswerInput,
   request: typeof chat = chat
 ): Promise<ChatResult> {
-  const numCtx = input.domain === 'programming' ? 8192 : undefined
+  const numCtx = input.domain === 'programming' ? PROGRAMMING_NUM_CTX : undefined
   const timeoutMs = input.domain === 'programming' ? 180_000 : 120_000
   let firstStreamed = false
   let streamed = ''
@@ -267,7 +292,7 @@ export function persistFailedResult(
 }
 
 export function notifyPanelDone(
-  input: { result: ChatResult; cost: number; latencyMs: number },
+  input: { result: ChatResult; cost: number; latencyMs: number; notice?: string | null },
   deps: PersistenceDeps
 ): void {
   deps.windows.sendPanel('panel:done', {
@@ -278,7 +303,8 @@ export function notifyPanelDone(
       estimated: input.result.estimated
     },
     cost: input.cost,
-    latencyMs: input.latencyMs
+    latencyMs: input.latencyMs,
+    ...(input.notice ? { notice: input.notice } : {})
   })
   if (deps.isSelftest) console.log('[selftest] panel:done', input.result.totalTokens)
   deps.windows.settings?.webContents.send('usage:changed')

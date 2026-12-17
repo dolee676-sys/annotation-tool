@@ -11,11 +11,14 @@ export function Markdown({ text }: { text: string }): JSX.Element {
 
 export function MetaLine({ meta }: { meta: PanelDone }): JSX.Element {
   return (
-    <div className="block-meta">
-      {meta.usage.estimated ? '≈' : ''}
-      {meta.usage.totalTokens.toLocaleString()} tokens · {formatCny(meta.cost)} ·{' '}
-      {Math.max(1, Math.round(meta.latencyMs / 100) / 10)}s
-    </div>
+    <>
+      <div className="block-meta">
+        {meta.usage.estimated ? '≈' : ''}
+        {meta.usage.totalTokens.toLocaleString()} tokens · {formatCny(meta.cost)} ·{' '}
+        {Math.max(1, Math.round(meta.latencyMs / 100) / 10)}s
+      </div>
+      {meta.notice ? <div className="block-notice">{meta.notice}</div> : null}
+    </>
   )
 }
 

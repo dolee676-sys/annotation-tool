@@ -30,7 +30,7 @@ npm run typecheck   # 主进程 + 渲染进程类型检查
 npm test            # 单元测试与 LLM 客户端错误分支测试
 npm run build       # 生产构建到 out/
 npm run selftest    # 用本地 mock 模型跑通全链路，截图写入 selftest/
-npm run dist        # electron-builder 打包
+npm run dist        # electron-builder 打包（win.target=dir，产出 release/win-unpacked，与 Release 的 zip 一致）
 ```
 
 ## 打包与安装到本机
@@ -119,6 +119,6 @@ tests/compress.test.ts   压缩提交失败时旧记录保留
 - 更新：GitHub Actions CI 与 Release 均成功；v0.1.13 安装包附带 SHA-256 校验文件，并与 Release 资产 digest 一致
 - 打包版：安装到 `D:\Apps\zhujie` 后执行 `--selftest`，exit=0、requests=7
 
-未验证：真实 Ollama / LM Studio 推理、真实第三方应用中的系统级鼠标点击、NSIS 安装包、macOS / Linux。
+未验证：真实 Ollama / LM Studio 推理、真实第三方应用中的系统级鼠标点击、macOS / Linux。
 
 </details>

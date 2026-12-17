@@ -43,7 +43,59 @@ import {
   parseApplyResult,
   parseChecksum
 } from '../src/main/updateSafety.ts'
+import { PROGRAMMING_NUM_CTX, programmingContextNotice } from '../src/main/annotationRequest.ts'
 import type { UsageRecord } from '../src/shared/types.ts'
+
+test('本机编程模式超出 8K 上下文时给出截断提示', () => {
+  const longText = 'x'.repeat(40_000)
+  // 通用模式、云端模型都不提示。
+  assert.equal(
+    programmingContextNotice({
+      domain: 'general',
+      providerKind: 'ollama',
+      system: '',
+      user: longText
+    }),
+    null
+  )
+  assert.equal(
+    programmingContextNotice({
+      domain: 'programming',
+      providerKind: 'openai',
+      system: '',
+      user: longText
+    }),
+    null
+  )
+  // 预算内不提示。
+  assert.equal(
+    programmingContextNotice({
+      domain: 'programming',
+      providerKind: 'ollama',
+      system: '短提示词',
+      user: '短问题'
+    }),
+    null
+  )
+  // 超出时提示里带窗口与本次估算。
+  const zh = programmingContextNotice({
+    domain: 'programming',
+    providerKind: 'ollama',
+    system: '',
+    user: longText
+  })
+  assert.ok(zh)
+  assert.match(zh, new RegExp(String(PROGRAMMING_NUM_CTX)))
+  assert.match(zh, /可能被截断/)
+  const en = programmingContextNotice({
+    domain: 'programming',
+    providerKind: 'ollama',
+    system: '',
+    user: longText,
+    locale: 'en-US'
+  })
+  assert.match(String(en), /may be truncated/)
+})
 
 test('按模型价目估算费用，本机模型为 0', () => {
   assert.deepEqual(priceForModel('deepseek-chat'), { in: 2, out: 8 })

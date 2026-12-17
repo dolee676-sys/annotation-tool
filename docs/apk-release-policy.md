@@ -9,6 +9,8 @@
 - `latest.json` 指向 `raw.githubusercontent.com` 上 `main` 分支的 APK 直链，是 Android 端应用内检查更新（OTA 提示）的数据源。
 - 仓库里保留 APK 的历史原因：项目早期没有 GitHub Releases 发布流程，`raw.githubusercontent.com` 直链是最简单的分发方式，于是每次发版都把新 APK 提交进来。
 
+> **过渡期说明**：在首个 Release 迁移完成前，README 与 `docs/android-tablet.md` 的下载入口仍指向 `main` 分支上的 `zhujie-tablet-latest.apk`。因此该文件必须与 `latest.json` 指向的 APK **逐字节一致**（由 `bash tools/check-version.sh` 校验 sha256 与 size）。源码里的 `android-tablet/build.sh` 版本号允许高于已发布版本，那代表尚未发布的开发版，不代表用户能下载到。
+
 ## 策略（自即日起）
 
 1. **新 APK 只上 GitHub Releases**：每次发版把 APK 作为 Release 附件上传，仓库里不再提交新的 APK 文件。
